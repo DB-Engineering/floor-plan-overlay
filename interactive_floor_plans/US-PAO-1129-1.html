@@ -1,0 +1,1239 @@
+
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <title>US-PAO-1129-1 Debugger</title>
+        <script src="https://d3js.org/d3.v7.min.js"></script>
+        <!-- Adding polygon-clipping library for calculating mathematical overlaps locally in JS -->
+        <script src="https://unpkg.com/polygon-clipping@0.15.3/dist/polygon-clipping.umd.js"></script>
+        <!-- SheetJS for exporting XLSX directly from the browser -->
+        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+        <!-- Load all script-generated alignments for bulk export -->
+        <script src="all_alignments_data.js"></script>
+        <style>
+            body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background: #f0f0f0; }
+            #top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 50px; background: #222; color: white; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100; }
+            .view-btn { padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }
+            .view-btn.active { background: #0066ff; }
+            .view-btn:hover:not(.active) { background: #666; }
+            #main-content { display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }
+            #sidebar { width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }
+            #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
+            #svg-container:active { cursor: grabbing; }
+            #sidebar label.legend { display: block; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
+            .legend-bms { color: blue; }
+            .legend-fs { color: red; }
+            .shortcuts { font-size: 12px; color: #444; background: #f9f9f9; padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-top: 15px; }
+            .manual-align { margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; }
+            .manual-align h4 { margin: 0 0 5px 0; font-size: 14px; }
+            .manual-align .desc { font-size: 11px; color: #666; margin-bottom: 10px; line-height: 1.4; }
+            .manual-align label.adj-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }
+            .manual-align input[type="number"] { width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }
+            .btn-reset { margin-top: 10px; width: 100%; padding: 6px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s; }
+            .btn-reset:hover { background: #e0e0e0; }
+            #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
+            .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+            .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
+            .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+            .data-table tr:hover { background: #f1f1f1; }
+            .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
+            .data-table a:hover { text-decoration: underline; }
+            #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+            #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+            #popup td { padding: 6px; border-bottom: 1px solid #eee; }
+            #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
+            
+            /* MAP FIX: Allow background panning and prevent child elements from blocking drags */
+            svg { width: 100%; height: 100%; display: block; pointer-events: all; }
+            text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
+            
+            .is-panning #zoom-group { pointer-events: none !important; }
+            
+            .bms-poly { fill: rgba(0, 85, 255, 0.3); stroke: blue; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+            .bms-poly:hover { fill: rgba(0, 85, 255, 0.6); stroke-width: 2.0; }
+            .fs-poly { fill: rgba(255, 0, 0, 0.2); stroke: red; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+            .fs-poly:hover { fill: rgba(255, 0, 0, 0.6); stroke-width: 2.0; }
+            .bms-poly.is-selected { fill: rgba(0, 85, 255, 0.7) !important; stroke-width: 2.5 !important; stroke: blue !important; }
+            .fs-poly.is-selected { fill: rgba(255, 0, 0, 0.7) !important; stroke-width: 2.5 !important; stroke: red !important; }
+        </style>
+    </head>
+    <body>
+        <div id="top-bar">
+            <strong style="margin-right: 30px; font-size: 18px; letter-spacing: 1px;">US-PAO-1129-1</strong>
+            <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
+            <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
+        </div>
+
+        <div id="main-content">
+            <div id="sidebar">
+                <h3 style="margin-top: 0;">Layer Toggles</h3>
+                <label class="legend legend-bms"><input type="checkbox" id="toggle-bms" checked> Show BMS Zones</label>
+                <label class="legend legend-fs"><input type="checkbox" id="toggle-fs" checked> Show Floor Scope</label>
+                
+                <div class="manual-align">
+                    <h4>Manual Alignment UI</h4>
+                    <div class="desc">
+                        Adjust visually, then hit Regenerate to update overlaps.<br><br>
+                        <span style="color: limegreen; font-size: 14px;">●</span> Scale Anchor (Dynamic SW Corner)<br>
+                        <span style="color: magenta; font-size: 14px;">●</span> Rotate Anchor (Centroid)
+                    </div>
+                    <label class="adj-label" style="margin-top: 10px;">Translate X: <input type="number" id="adj-x" value="-18.0" step="5"></label>
+                    <label class="adj-label">Translate Y: <input type="number" id="adj-y" value="581.953" step="5"></label>
+                    <label class="adj-label">Scale (Aspect): <input type="number" id="adj-s" value="1.0" step="0.01"></label>
+                    <label class="adj-label">Scale X: <input type="number" id="adj-sx" value="0.2862" step="0.01"></label>
+                    <label class="adj-label">Scale Y: <input type="number" id="adj-sy" value="0.2809" step="0.01"></label>
+                    <label class="adj-label">Rotate (°): <input type="number" id="adj-r" value="0.0" step="0.5"></label>
+                    <button class="btn-reset" onclick="resetAlignment()">Reset Alignment</button>
+                    
+                    <button id="btn-regen" class="btn-reset" onclick="regenerateMappings()" style="background: #cce5ff; border-color: #b8daff; color: #004085; font-weight: bold; margin-top: 15px;">🔄 Regenerate Mappings</button>
+                    
+                    <button id="btn-save" class="btn-reset" onclick="saveAlignment()" style="background: #d4edda; border-color: #c3e6cb; color: #155724; font-weight: bold; margin-top: 15px;">💾 Save Current Alignment</button>
+                    
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 15px; padding-top: 15px; border-top: 1px solid #ccc;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span id="saved-count" style="font-size: 12px; font-weight: bold; color: #555;">Manual Saves: 0</span>
+                            <button class="btn-reset" onclick="downloadXLSX('manual')" style="margin: 0; padding: 4px 8px; width: auto; font-size: 11px;">📥 Download Manual</button>
+                        </div>
+                        <button class="btn-reset" onclick="downloadXLSX('all')" style="margin: 0; padding: 6px; font-size: 11px; background: #e2e3e5; color: #383d41; border-color: #d6d8db; font-weight: bold;">📥 Download ALL (Auto + Manual)</button>
+                    </div>
+                </div>
+
+                <div class="shortcuts">
+                    <b>Interactions:</b><br>
+                    🖱️ <b>Drag:</b> Pan Map<br>
+                    🖱️ <b>Scroll:</b> Zoom Map<br>
+                    🛑 <b>ALT + Click:</b> View FS Info<br>
+                    🔷 <b>CTRL + Click:</b> View BMS Info
+                </div>
+                
+                <button class="btn-reset" onclick="resetZoom()" style="margin-top: 15px; font-weight: bold; background: #e0e0e0; border-color: #bbb;">⌂ Reset Map View</button>
+            </div>
+
+            <div id="svg-container">
+                <svg id="map-svg" viewBox="-81.80000000000001 -81.82773818999993 981.6 402.62773818999995">
+                    <g id="zoom-group">
+                        <g id="bms-layer">
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-40" points="635.5,44.5 635.5,47.5 621.5,47.5 621.5,47.964466094067305 619.9644660940673,49.5 614.596809932809,49.5 615.3235880350009,54.58744671534256 622.5,59.71345526177052 622.5,118.5 622.5,119.5 622.5,180.5 635.5,180.5 635.5,181.5 636.5,181.5 652.5,181.5 652.5,180.5 652.5,178.5 652.5,148.5 653.5,148.5 653.5,107.5 653.5,106.5 653.5,91.44118470685714 691.9892403171821,90.52477422311472 693.5,92.0355339059327 693.5,101.56710960522008 705.9504983058725,90.5 716.5,90.5 716.5,65.53936761872646 653.5,64.53936761872646 653.5,47.5 636.5,47.5 636.5,44.5 635.5,44.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-40&quot;, &quot;Data Name&quot;: &quot;RH 1-2-40&quot;, &quot;Text Label&quot;: &quot;RH 1-2-40&quot;, &quot;_cx&quot;: 651.3468802195804, &quot;_cy&quot;: 103.0395446536008}"></polygon>
+            <text x="651.3468802195804" y="103.0395446536008" fill="#000080" data-cx="651.3468802195804" data-cy="103.0395446536008">1-2-40</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-41" points="653.5,180.5 664.0355339059327,180.5 663.0355339059327,181.5 658.6875792458293,185.84795466010334 657.5850639679443,186.7667173916742 657.5749883676156,186.77931189208508 657.567791510238,186.78111110642948 653.5,190.17093736496113 653.5,209.31507784815486 652.5,209.39200092507792 652.5,209.5 665.9644660940673,209.5 667.5,211.0355339059327 667.5,221.03553390593268 678.0,210.53553390593268 688.5,221.03553390593268 688.5,211.0355339059327 690.0355339059327,209.5 716.5,209.5 716.5,181.5 716.5,178.5 716.5,148.5 653.5,148.5 653.5,178.5 653.5,180.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-41&quot;, &quot;Data Name&quot;: &quot;RH 1-2-41&quot;, &quot;Text Label&quot;: &quot;RH 1-2-41&quot;, &quot;_cx&quot;: 685.137959286905, &quot;_cy&quot;: 180.1108073647933}"></polygon>
+            <text x="685.137959286905" y="180.1108073647933" fill="#000080" data-cx="685.137959286905" data-cy="180.1108073647933">1-2-41</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-20" points="113.24306090567002,87.5 111.74306090567002,88.5 110.24306090567002,89.5 99.96446609406726,89.5 107.96446609406726,97.5 109.96446609406726,97.5 111.5,99.03553390593274 111.5,119.58769183462108 83.5,120.58769183462108 83.5,141.5 84.71696340518471,141.5 85.40425529592493,149.06021079814232 83.96446609406725,150.5 80.5,150.5 80.5,173.5 83.96446609406725,173.5 85.5,175.03553390593277 85.5,182.5 93.07706182352281,182.5 96.10820776171538,175.42732614421737 98.03553390593275,173.5 140.5,173.5 140.5,130.5 143.00462606288664,130.5 143.5,129.75693909432997 143.5,129.5 139.43289039477992,129.5 145.71983306720688,122.42718949351968 147.93718467292817,119.10116208493771 146.57864968206758,116.72372585093169 145.06084208935286,115.71185412245521 140.95491502812524,107.5 143.5,107.5 143.5,106.5 143.5,87.5 113.24306090567002,87.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-20&quot;, &quot;Data Name&quot;: &quot;CO 1-1-20&quot;, &quot;Text Label&quot;: &quot;CO 1-1-20&quot;, &quot;_cx&quot;: 115.16372491821066, &quot;_cy&quot;: 136.32542731909194}"></polygon>
+            <text x="115.16372491821066" y="136.32542731909194" fill="#000080" data-cx="115.16372491821066" data-cy="136.32542731909194">1-1-20</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-17" points="117.5,10.24306090567002 116.11117499620497,12.32629841136257 110.7675154297004,16.90657803979506 103.1360303394604,12.136899858395061 94.98774266652524,16.211043694862646 102.67807943352041,25.0 97.79064273472387,30.58564194148176 83.56017942080605,31.680292965629285 83.19650291990156,45.5 83.1175555514805,48.5 82.49765266994642,72.05630949829532 83.67220199149675,88.5 111.74306090567002,88.5 113.24306090567002,87.5 143.5,87.5 143.5,106.5 154.04805898398897,106.5 154.14734497280054,106.89714395524634 153.24306090567003,107.5 143.5,107.5 143.5,111.33608890731341 146.57864968206758,116.72372585093169 149.22272128255298,118.48644025125529 145.71983306720688,122.42718949351968 143.5,125.75693909432998 143.5,129.5 153.24306090567003,129.5 154.74306090567003,130.5 159.5,130.5 162.5,130.5 182.54508497187476,130.5 185.93915791064714,137.28814587754476 187.75693909432997,138.5 191.5,138.5 191.5,133.03553390593277 192.23459080339015,132.30094310254262 193.5,133.25 193.5,138.5 194.5,138.5 256.96446609406723,138.5 258.66572551603747,136.79874057802976 260.33266108288393,126.79712717695116 268.5,134.96446609406726 268.5,136.96446609406723 270.03553390593277,138.5 284.5,138.5 284.5,93.5 284.5,90.5 284.5,48.5 284.5,45.5 284.5,0.0 117.5,0.0 117.5,10.24306090567002" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-17&quot;, &quot;Data Name&quot;: &quot;RH 1-1-17&quot;, &quot;Text Label&quot;: &quot;RH 1-1-17&quot;, &quot;_cx&quot;: 195.7535857269616, &quot;_cy&quot;: 64.10462845699094}"></polygon>
+            <text x="195.7535857269616" y="64.10462845699094" fill="#000080" data-cx="195.7535857269616" data-cy="64.10462845699094">1-1-17</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-19" points="182.54508497187476,130.5 162.5,130.5 162.5,131.5 159.5,131.5 156.24306090567003,131.5 154.74306090567003,130.5 143.00462606288664,130.5 141.5,132.75693909432997 141.5,173.5 140.5,173.5 140.5,182.5 140.5,185.5 140.5,225.0 143.0,225.0 143.0,226.0 193.5,226.0 193.5,185.5 193.5,182.5 193.5,139.5 193.5,138.5 191.5,138.5 187.75693909432997,138.5 185.93915791064714,137.28814587754476 182.54508497187476,130.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-19&quot;, &quot;Data Name&quot;: &quot;RH 1-1-19&quot;, &quot;Text Label&quot;: &quot;RH 1-1-19&quot;, &quot;_cx&quot;: 166.94366280034507, &quot;_cy&quot;: 179.17125926883182}"></polygon>
+            <text x="166.94366280034507" y="179.17125926883182" fill="#000080" data-cx="166.94366280034507" data-cy="179.17125926883182">1-1-19</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-18" points="263.12304735160444,130.5 261.03553390593277,130.5 259.5,132.03553390593277 259.5,139.5 194.5,139.5 194.5,182.5 194.5,185.5 194.5,226.0 197.07142857142858,226.0 197.25,228.5 248.75,228.5 248.92857142857142,226.0 291.5,226.0 291.5,185.5 291.5,182.5 291.5,141.03553390593277 289.96446609406723,139.5 287.5,139.5 284.5,139.5 267.9504902432036,139.5 266.7271460320796,133.38327894438012 263.12304735160444,130.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-18&quot;, &quot;Data Name&quot;: &quot;RH 1-1-18&quot;, &quot;Text Label&quot;: &quot;RH 1-1-18&quot;, &quot;_cx&quot;: 242.8392917261096, &quot;_cy&quot;: 183.0823198080331}"></polygon>
+            <text x="242.8392917261096" y="183.0823198080331" fill="#000080" data-cx="242.8392917261096" data-cy="183.0823198080331">1-1-18</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-10" points="287.5,105.5 287.5,138.5 292.5,138.5 292.5,182.5 292.5,185.5 292.5,226.0 326.99999999999994,226.0 329.0,227.99999999999997 329.0,228.5 343.0,228.5 343.0,227.99999999999997 345.00000000000006,226.0 448.0,226.0 452.0,229.0 452.0,236.0 457.0,232.0 457.0,229.00000000000003 460.0,226.0 491.5,226.0 491.5,200.16823850423765 491.5,200.03553390593277 490.5,199.03553390593277 489.96446609406723,198.5 488.5,198.5 485.96446609406723,198.5 484.5,198.5 484.5,188.5 450.5,188.5 450.5,176.5 449.5,176.5 448.5,176.5 431.5,176.5 431.5,177.5 406.5,177.5 406.5,176.5 405.5,176.5 405.5,177.5 394.9504902432036,177.5 393.75049024320356,171.5 393.7271460320796,171.38327894438012 390.12304735160444,168.5 389.0,168.5 389.0,174.0 386.5,174.0 386.5,174.96446609406723 385.0,176.46446609406723 383.5,174.96446609406723 383.5,174.0 381.0,174.0 381.0,168.9495097567964 379.38327894438015,169.27285396792035 377.60156211871646,171.5 376.5,172.87695264839556 376.5,177.5 364.5,177.5 364.5,176.5 363.5,176.5 363.5,177.5 328.0355339059327,177.5 326.5,177.5 325.5,177.5 325.5,177.0 320.00000000000006,177.0 318.0,175.00000000000003 318.0,170.0 317.0,170.0 317.0,167.5 313.03553390593277,167.5 311.5,165.96446609406723 311.5,165.9051248379533 317.0,159.30512483795334 317.0,158.4644660940672 313.2574100527038,154.72187614677102 312.7686595939954,152.76687431193739 314.03553390593277,151.5 317.0,151.5 317.0,149.0 318.0,149.0 318.0,138.99999999999997 320.5,136.50000000000009 320.5,111.49999999999991 318.0,108.99999999999999 318.0,106.00000000000006 320.99999999999994,102.99999999999999 326.14285714285717,106.85714285714283 322.5,110.49999999999993 322.5,118.03553390593275 331.2677669529664,109.26776695296638 328.5,106.5 332.0,103.0 340.0,103.0 340.0,90.5 319.5,90.5 319.5,93.5 286.36584790579644,93.5 286.47695901690753,105.5 287.5,105.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-10&quot;, &quot;Data Name&quot;: &quot;RH 1-1-10&quot;, &quot;Text Label&quot;: &quot;RH 1-1-10&quot;, &quot;_cx&quot;: 369.3095264997408, &quot;_cy&quot;: 185.7840172094825}"></polygon>
+            <text x="369.3095264997408" y="185.7840172094825" fill="#000080" data-cx="369.3095264997408" data-cy="185.7840172094825">1-1-10</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-11" points="420.0,140.5 420.0,143.0 385.5,143.0 385.5,165.49999999999994 387.0,165.19999999999993 387.0,166.0 389.0,166.0 389.0,168.5 390.12304735160444,168.5 393.7271460320796,171.38327894438012 393.75049024320356,171.5 394.03553390593277,171.5 395.5,172.96446609406726 395.5,174.96446609406723 397.03553390593277,176.5 405.5,176.5 406.5,176.5 431.5,176.5 431.5,172.5 431.5,171.5 431.5,140.5 420.0,140.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-11&quot;, &quot;Data Name&quot;: &quot;CO 1-1-11&quot;, &quot;Text Label&quot;: &quot;CO 1-1-11&quot;, &quot;_cx&quot;: 409.8331285714359, &quot;_cy&quot;: 158.73689716896996}"></polygon>
+            <text x="409.8331285714359" y="158.73689716896996" fill="#000080" data-cx="409.8331285714359" data-cy="158.73689716896996">1-1-11</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_ac-3_vav_idf" points="329.03553390593277,176.5 363.5,176.5 364.5,176.5 373.96446609406723,176.5 375.5,174.96446609406723 375.5,172.96446609406723 376.96446609406723,171.5 377.60156211871646,171.5 379.38327894438015,169.27285396792035 381.0,168.9495097567964 381.0,166.40000000000003 385.5,165.49999999999994 385.5,143.0 328.0,143.0 328.0,176.5 329.03553390593277,176.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_ac-3_vav_idf&quot;, &quot;Data Name&quot;: &quot;IDF AC-3 CO 1-1-43&quot;, &quot;Text Label&quot;: &quot;IDF AC-3 CO 1-1-43&quot;, &quot;_cx&quot;: 355.6737331936028, &quot;_cy&quot;: 159.2053156324984}"></polygon>
+            <text x="355.6737331936028" y="159.2053156324984" fill="#000080" data-cx="355.6737331936028" data-cy="159.2053156324984">idf</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-9" points="515.5,188.5 514.5,188.5 491.5,188.5 490.5,188.5 487.55033220391505,188.5 488.1975732723883,196.26689282167897 488.5,195.96446609406726 488.5,197.5 490.5,197.5 490.5,199.03553390593277 491.5,200.03553390593277 491.5,197.5 492.5,197.5 492.5,226.0 564.5,226.0 562.625,228.5 619.0,228.5 619.0,228.00000000000003 620.9000000000001,226.0 635.5,226.0 635.5,214.2613458484562 635.5,196.5 644.9644660940673,196.5 646.0939444471735,195.37052164689382 644.0038839311278,189.7970269374386 639.3669926422364,187.47858129299289 636.5,187.44134762231448 636.5,188.5 619.0355339059327,188.5 618.2139360206091,188.5 515.5,188.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-9&quot;, &quot;Data Name&quot;: &quot;RH 1-1-9&quot;, &quot;Text Label&quot;: &quot;RH 1-1-9&quot;, &quot;_cx&quot;: 565.1835280669771, &quot;_cy&quot;: 207.43747767065926}"></polygon>
+            <text x="565.1835280669771" y="207.43747767065926" fill="#000080" data-cx="565.1835280669771" data-cy="207.43747767065926">1-1-9</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-8" points="477.30872003981324,84.64541391313418 480.87695264839556,87.5 485.5,87.5 485.5,109.5 485.5,110.5 485.5,133.0495097567964 479.38327894438015,134.27285396792035 476.5,137.87695264839556 476.5,141.5 482.96446609406723,141.5 483.0787168697089,141.61425077564166 476.5,141.80774244828015 476.5,143.5 450.5,143.5 450.5,160.96446609406723 448.96446609406723,162.5 447.09487516204666,162.5 436.29487516204665,171.5 448.5,171.5 448.5,172.5 448.96446609406723,172.5 449.5,172.5 449.5,173.03553390593277 450.5,174.03553390593277 450.5,176.5 450.5,188.5 484.5,188.5 484.5,185.5 487.0162330817852,185.5 487.300640003614,185.5036935963874 490.5,185.54524372621057 490.5,188.5 491.5,188.5 491.5,185.5582307391976 514.5,185.8569320378989 514.5,188.5 515.5,188.5 515.5,185.8699190508859 619.419095834178,187.21951769808302 618.2139360206091,188.5 619.0355339059327,188.5 620.3045172287,187.23101667723267 636.5,187.44134762231448 636.5,186.04508497187473 635.5,185.54508497187473 635.5,183.5 635.5,181.5 635.5,180.5 622.5,180.5 622.5,119.5 622.5,118.5 622.5,59.71345526177052 615.3235880350009,54.58744671534256 614.596809932809,49.5 619.9644660940673,49.5 621.5,47.964466094067305 621.5,47.5 635.5,47.5 635.5,44.5 635.5,40.5 485.5,40.5 485.5,47.5 485.5,68.0495097567964 479.38327894438015,69.27285396792035 476.5,72.87695264839556 476.5,74.0 484.0,74.0 488.0,78.0 485.0,81.0 476.7011510542909,81.0 477.30872003981324,84.64541391313418" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-8&quot;, &quot;Data Name&quot;: &quot;CO 1-1-8&quot;, &quot;Text Label&quot;: &quot;CO 1-1-8&quot;, &quot;_cx&quot;: 547.4339215200688, &quot;_cy&quot;: 117.55457705977803}"></polygon>
+            <text x="547.4339215200688" y="117.55457705977803" fill="#000080" data-cx="547.4339215200688" data-cy="117.55457705977803">1-1-8</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-12" points="479.38327894438015,134.27285396792035 485.5,133.0495097567964 485.5,110.5 484.5,110.5 434.5,110.5 434.5,143.5 450.5,143.5 450.5,142.5724483306331 476.5,141.80774244828015 476.5,141.5 476.5,137.87695264839556 479.38327894438015,134.27285396792035" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-12&quot;, &quot;Data Name&quot;: &quot;CO 1-1-12&quot;, &quot;Text Label&quot;: &quot;CO 1-1-12&quot;, &quot;_cx&quot;: 458.7856823939113, &quot;_cy&quot;: 126.03801832843604}"></polygon>
+            <text x="458.7856823939113" y="126.03801832843604" fill="#000080" data-cx="458.7856823939113" data-cy="126.03801832843604">1-1-12</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-13" points="454.5,78.5 453.5,78.5 434.5,78.5 434.5,89.5 434.5,89.95434540524721 434.5,109.5 484.5,109.5 485.5,109.5 485.5,87.5 480.87695264839556,87.5 477.30872003981324,84.64541391313418 476.7011510542909,81.0 474.0,81.0 474.0,77.5 454.5,77.5 454.5,78.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-13&quot;, &quot;Data Name&quot;: &quot;CO 1-1-13&quot;, &quot;Text Label&quot;: &quot;CO 1-1-13&quot;, &quot;_cx&quot;: 458.98238488343753, &quot;_cy&quot;: 94.38877747978552}"></polygon>
+            <text x="458.98238488343753" y="94.38877747978552" fill="#000080" data-cx="458.98238488343753" data-cy="94.38877747978552">1-1-13</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-14" points="435.5,43.5 434.5,43.5 434.5,46.5 434.5,47.5 434.5,77.5 454.5,77.5 474.0,77.5 474.0,74.0 476.5,74.0 476.5,72.87695264839556 479.38327894438015,69.27285396792035 485.5,68.0495097567964 485.5,47.5 484.5,47.5 484.5,40.5 484.5,39.5 435.5,39.5 435.5,43.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-14&quot;, &quot;Data Name&quot;: &quot;CO 1-1-14&quot;, &quot;Text Label&quot;: &quot;CO 1-1-14&quot;, &quot;_cx&quot;: 459.03211351813803, &quot;_cy&quot;: 57.935257920540316}"></polygon>
+            <text x="459.03211351813803" y="57.935257920540316" fill="#000080" data-cx="459.03211351813803" data-cy="57.935257920540316">1-1-14</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-16" points="485.5,18.44506150645058 435.4212879911206,19.533729158817522 434.9924828972484,19.54305100868431 434.5,20.035533905932745 434.5,27.5 435.5,27.5 435.5,38.5 484.5,38.5 484.5,37.5 485.5,37.5 485.5,18.44506150645058" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-16&quot;, &quot;Data Name&quot;: &quot;CO 1-1-16&quot;, &quot;Text Label&quot;: &quot;CO 1-1-16&quot;, &quot;_cx&quot;: 460.502147485186, &quot;_cy&quot;: 28.691131157014798}"></polygon>
+            <text x="460.502147485186" y="28.691131157014798" fill="#000080" data-cx="460.502147485186" data-cy="28.691131157014798">1-1-16</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-15" points="434.5,38.5 434.5,27.5 433.5,27.5 433.5,32.5754983058726 426.3693634142845,24.55353214694265 425.22741895760515,23.60191176637653 425.111569519971,23.13851401583998 421.8773348392244,19.5 338.03553390593277,19.5 336.5,21.035533905932752 336.5,23.035533905932752 327.5,32.03553390593275 327.5,27.403190067190902 324.5,27.831761495762333 324.5,43.5 434.5,43.5 434.5,39.5 434.5,38.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-15&quot;, &quot;Data Name&quot;: &quot;CO 1-1-15&quot;, &quot;Text Label&quot;: &quot;CO 1-1-15&quot;, &quot;_cx&quot;: 379.7419480038145, &quot;_cy&quot;: 32.069610585704105}"></polygon>
+            <text x="379.7419480038145" y="32.069610585704105" fill="#000080" data-cx="379.7419480038145" data-cy="32.069610585704105">1-1-15</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-7" points="285.921403461352,45.5 285.94918123912976,48.5 286.3380701280186,90.5 319.5,90.5 340.0,90.5 340.0,80.0 338.0,80.0 338.0,77.5 333.03553390593277,77.5 331.5,75.96446609406725 331.5,73.96446609406725 322.5,64.96446609406725 322.5,75.96446609406725 321.7654091966099,76.6990568974574 320.5,75.75 320.5,51.94444444444444 320.0,52.0 318.0,49.333333333333286 318.0,45.0 319.5,45.0 319.5,39.5 316.5,39.5 314.03553390593277,39.5 312.5,37.96446609406725 312.5,37.90512483795334 316.5,33.105124837953355 316.5,28.964466094067237 313.2574100527038,25.721876146771056 312.7686595939954,23.766874311937364 314.03553390593277,22.5 317.7486114966994,22.5 319.03553390593277,22.5 319.5,22.035533905932766 322.03553390593277,19.5 325.96446609406723,19.5 327.5,21.035533905932752 327.5,27.403190067190902 332.66632270850255,26.665143965976252 335.5,23.123047351604438 335.5,18.5 423.95194101601106,18.5 425.111569519971,23.13851401583998 426.3693634142845,24.55353214694265 429.90512483795334,27.5 433.5,27.5 433.5,21.035533905932752 434.5,20.035533905932745 434.5,19.553757158624492 434.9924828972484,19.54305100868431 435.01133845720625,19.52419544872649 435.4212879911206,19.533729158817522 485.5,18.44506150645058 485.5,37.5 635.5,37.5 635.5,35.5 635.5,23.33933947142141 636.5,24.293884925966864 636.5,9.5 632.9051248379534,9.5 628.338929540222,5.6948372518905455 627.9539527899519,3.0 625.4285714285714,3.0 625.0,0.0 285.5001071650557,0.0 285.921403461352,45.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-7&quot;, &quot;Data Name&quot;: &quot;RH 1-1-7&quot;, &quot;Text Label&quot;: &quot;RH 1-1-7&quot;, &quot;_cx&quot;: 447.97798701865804, &quot;_cy&quot;: 24.809618718499355}"></polygon>
+            <text x="447.97798701865804" y="24.809618718499355" fill="#000080" data-cx="447.97798701865804" data-cy="24.809618718499355">1-1-7</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-1" points="636.5,9.5 636.5,24.293884925966864 636.5,35.5 653.5,35.5 653.5,38.5 765.5,38.5 765.5,35.5 768.5,35.5 768.5,0.0 753.0,0.0 750.0,2.0 727.0,2.0 724.0,0.0 671.0,0.0 668.0,2.0 645.0,2.0 642.0,0.0 638.0,0.0 635.0,3.0 627.9539527899519,3.0 628.338929540222,5.6948372518905455 632.9051248379534,9.5 636.5,9.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-1&quot;, &quot;Data Name&quot;: &quot;RH 1-1-1&quot;, &quot;Text Label&quot;: &quot;RH 1-1-1&quot;, &quot;_cx&quot;: 702.4487868982452, &quot;_cy&quot;: 19.2978349666671}"></polygon>
+            <text x="702.4487868982452" y="19.2978349666671" fill="#000080" data-cx="702.4487868982452" data-cy="19.2978349666671">1-1-1</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-3" points="636.5,44.5 636.5,47.5 653.5,47.5 653.5,64.53936761872646 716.5,65.53936761872646 716.5,90.5 705.9504983058725,90.5 693.5,101.56710960522008 693.5,92.0355339059327 691.9892403171821,90.52477422311472 653.5,91.44118470685714 653.5,106.5 653.5,107.5 765.5,107.5 768.5,107.5 768.5,106.5 768.5,38.5 765.5,38.5 653.5,38.5 636.5,38.5 636.5,40.5 636.5,44.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-3&quot;, &quot;Data Name&quot;: &quot;CO 1-1-3&quot;, &quot;Text Label&quot;: &quot;CO 1-1-3&quot;, &quot;_cx&quot;: 716.269875193987, &quot;_cy&quot;: 70.80304010635119}"></polygon>
+            <text x="716.269875193987" y="70.80304010635119" fill="#000080" data-cx="716.269875193987" data-cy="70.80304010635119">1-1-3</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-2" points="768.5,106.5 806.7325011704118,106.5 809.9961160688722,115.20297306256141 814.5901699437494,117.5 815.0,117.5 815.0,108.0 818.0,105.0 818.0,33.0 804.0,33.0 783.0,13.0 782.0,0.0 768.5,0.0 768.5,35.5 765.5,35.5 765.5,38.5 768.5,38.5 768.5,106.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-2&quot;, &quot;Data Name&quot;: &quot;RH 1-1-2&quot;, &quot;Text Label&quot;: &quot;RH 1-1-2&quot;, &quot;_cx&quot;: 791.4197791664815, &quot;_cy&quot;: 62.50581471110606}"></polygon>
+            <text x="791.4197791664815" y="62.50581471110606" fill="#000080" data-cx="791.4197791664815" data-cy="62.50581471110606">1-1-2</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-4" points="806.7325011704118,106.5 768.5,106.5 768.5,107.5 765.5,107.5 765.5,178.5 768.5,178.5 768.5,181.5 818.0,181.5 818.0,120.0 815.0,120.0 815.0,117.5 814.5901699437494,117.5 809.9961160688722,115.20297306256141 806.7325011704118,106.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-4&quot;, &quot;Data Name&quot;: &quot;RH 1-1-4&quot;, &quot;Text Label&quot;: &quot;RH 1-1-4&quot;, &quot;_cx&quot;: 791.2300550696147, &quot;_cy&quot;: 144.82209199087}"></polygon>
+            <text x="791.2300550696147" y="144.82209199087" fill="#000080" data-cx="791.2300550696147" data-cy="144.82209199087">1-1-4</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-1-5" points="639.1503244650391,210.41889904315184 636.5,213.20871426950885 635.5,214.2613458484562 635.5,226.0 786.0,226.0 794.0,219.0 801.0,223.0 804.0,222.0 797.9999999999999,214.99999999999994 800.0000000000002,211.99999999999986 808.0,205.0 818.0,205.0 818.0,181.5 768.5,181.5 768.5,178.5 765.5,178.5 716.5,178.5 716.5,181.5 716.5,209.5 690.0355339059327,209.5 688.5,211.0355339059327 688.5,221.03553390593268 678.0,210.53553390593268 667.5,221.03553390593268 667.5,211.0355339059327 665.9644660940673,209.5 652.5,209.5 652.5,209.39200092507792 639.1503244650391,210.41889904315184" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-1-5&quot;, &quot;Data Name&quot;: &quot;RH 1-1-5&quot;, &quot;Text Label&quot;: &quot;RH 1-1-5&quot;, &quot;_cx&quot;: 743.7922895399996, &quot;_cy&quot;: 205.2589087717186}"></polygon>
+            <text x="743.7922895399996" y="205.2589087717186" fill="#000080" data-cx="743.7922895399996" data-cy="205.2589087717186">1-1-5</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-1-6" points="716.5,148.5 716.5,178.5 765.5,178.5 765.5,107.5 653.5,107.5 653.5,148.5 716.5,148.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-1-6&quot;, &quot;Data Name&quot;: &quot;CO 1-1-6&quot;, &quot;Text Label&quot;: &quot;CO 1-1-6&quot;, &quot;_cx&quot;: 717.1385681293302, &quot;_cy&quot;: 136.60854503464202}"></polygon>
+            <text x="717.1385681293302" y="136.60854503464202" fill="#000080" data-cx="717.1385681293302" data-cy="136.60854503464202">1-1-6</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-22" points="50.5,70.5 50.5,67.5 53.5,67.5 53.5,48.5 53.5,45.5 53.5,0.0 33.0,0.0 33.0,11.0 30.0,14.0 27.0,14.0 21.0,9.0 20.0,13.0 25.0,19.0 13.0,32.0 0.0,33.0 0.0,70.5 50.5,70.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-22&quot;, &quot;Data Name&quot;: &quot;RH 1-2-22&quot;, &quot;Text Label&quot;: &quot;RH 1-2-22&quot;, &quot;_cx&quot;: 30.316094142200413, &quot;_cy&quot;: 40.99665087288829}"></polygon>
+            <text x="30.316094142200413" y="40.99665087288829" fill="#000080" data-cx="30.316094142200413" data-cy="40.99665087288829">1-2-22</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-25" points="50.5,185.5 50.5,182.5 53.5,182.5 53.5,70.5 50.5,70.5 0.0,70.5 0.0,185.5 50.5,185.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-25&quot;, &quot;Data Name&quot;: &quot;RH 1-2-25&quot;, &quot;Text Label&quot;: &quot;RH 1-2-25&quot;, &quot;_cx&quot;: 26.71300968503296, &quot;_cy&quot;: 127.91796207373648}"></polygon>
+            <text x="26.71300968503296" y="127.91796207373648" fill="#000080" data-cx="26.71300968503296" data-cy="127.91796207373648">1-2-25</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-23" points="102.67807943352041,25.0 94.98774266652524,16.211043694862646 103.1360303394604,12.136899858395061 110.7675154297004,16.90657803979506 116.11117499620497,12.32629841136257 117.5,10.24306090567002 117.5,0.0 53.5,0.0 53.5,45.5 53.5,48.5 83.1175555514805,48.5 83.19650291990156,45.5 83.56017942080605,31.680292965629285 97.79064273472387,30.58564194148176 102.67807943352041,25.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-23&quot;, &quot;Data Name&quot;: &quot;RH 1-2-23&quot;, &quot;Text Label&quot;: &quot;RH 1-2-23&quot;, &quot;_cx&quot;: 78.20129907640465, &quot;_cy&quot;: 20.334868599306468}"></polygon>
+            <text x="78.20129907640465" y="20.334868599306468" fill="#000080" data-cx="78.20129907640465" data-cy="20.334868599306468">1-2-23</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-27" points="285.921403461352,45.5 285.5001071650557,0.0 284.5,0.0 284.5,45.5 285.921403461352,45.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-27&quot;, &quot;Data Name&quot;: &quot;RH 1-2-27&quot;, &quot;Text Label&quot;: &quot;RH 1-2-27&quot;, &quot;_cx&quot;: 285.11148577795865, &quot;_cy&quot;: 24.069354213057164}"></polygon>
+            <text x="285.11148577795865" y="24.069354213057164" fill="#000080" data-cx="285.11148577795865" data-cy="24.069354213057164">1-2-27</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-24" points="85.5,175.03553390593277 83.96446609406725,173.5 80.5,173.5 80.5,150.5 83.96446609406725,150.5 85.40425529592493,149.06021079814232 84.71696340518471,141.5 83.5,141.5 83.5,120.58769183462108 111.5,119.58769183462108 111.5,99.03553390593274 109.96446609406726,97.5 107.96446609406726,97.5 99.96446609406726,89.5 110.24306090567002,89.5 111.74306090567002,88.5 83.67220199149675,88.5 82.49765266994642,72.05630949829532 83.1175555514805,48.5 53.5,48.5 53.5,67.5 50.5,67.5 50.5,70.5 53.5,70.5 53.5,182.5 85.5,182.5 85.5,175.03553390593277" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-24&quot;, &quot;Data Name&quot;: &quot;CO 1-2-24&quot;, &quot;Text Label&quot;: &quot;CO 1-2-24&quot;, &quot;_cx&quot;: 73.14152863637828, &quot;_cy&quot;: 113.51101649767911}"></polygon>
+            <text x="73.14152863637828" y="113.51101649767911" fill="#000080" data-cx="73.14152863637828" data-cy="113.51101649767911">1-2-24</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-26" points="93.07706182352281,182.5 92.85562310237313,183.01669034934926 85.5,185.46856471680698 85.5,182.5 53.5,182.5 50.5,182.5 50.5,185.5 0.0,185.5 0.0,207.0 11.0,207.0 32.00000000000001,227.0 33.0,239.0 124.0,239.0 124.0,228.00000000000006 127.00000000000004,225.0 140.5,225.0 140.5,185.5 140.5,182.5 93.07706182352281,182.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-26&quot;, &quot;Data Name&quot;: &quot;RH 1-2-26&quot;, &quot;Text Label&quot;: &quot;RH 1-2-26&quot;, &quot;_cx&quot;: 76.01540114591712, &quot;_cy&quot;: 208.88986974559782}"></polygon>
+            <text x="76.01540114591712" y="208.88986974559782" fill="#000080" data-cx="76.01540114591712" data-cy="208.88986974559782">1-2-26</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-28" points="193.5,139.5 193.5,182.5 194.5,182.5 194.5,139.5 259.5,139.5 259.5,132.03553390593277 261.03553390593277,130.5 263.12304735160444,130.5 266.7271460320796,133.38327894438012 267.9504902432036,139.5 284.5,139.5 287.5,139.5 289.96446609406723,139.5 291.5,141.03553390593277 291.5,182.5 292.5,182.5 292.5,138.5 287.5,138.5 287.5,105.5 286.47695901690753,105.5 286.36584790579644,93.5 319.5,93.5 319.5,90.5 286.3380701280186,90.5 285.94918123912976,48.5 285.921403461352,45.5 284.5,45.5 284.5,48.5 284.5,90.5 284.5,93.5 284.5,138.5 270.03553390593277,138.5 268.5,136.96446609406723 268.5,134.96446609406726 260.33266108288393,126.79712717695116 258.66572551603747,136.79874057802976 256.96446609406723,138.5 194.5,138.5 193.5,138.5 193.5,139.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-28&quot;, &quot;Data Name&quot;: &quot;CO 1-2-28&quot;, &quot;Text Label&quot;: &quot;CO 1-2-28&quot;, &quot;_cx&quot;: 272.70114347119585, &quot;_cy&quot;: 117.21394245131339}"></polygon>
+            <text x="272.70114347119585" y="117.21394245131339" fill="#000080" data-cx="272.70114347119585" data-cy="117.21394245131339">1-2-28</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-29" points="435.5,43.5 435.5,39.5 484.5,39.5 484.5,40.5 484.5,47.5 485.5,47.5 485.5,40.5 635.5,40.5 635.5,44.5 636.5,44.5 636.5,40.5 636.5,38.5 653.5,38.5 653.5,35.5 636.5,35.5 636.5,24.293884925966864 635.5,23.33933947142141 635.5,35.5 635.5,37.5 485.5,37.5 484.5,37.5 484.5,38.5 435.5,38.5 435.5,27.5 434.5,27.5 434.5,38.5 434.5,39.5 434.5,43.5 435.5,43.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-29&quot;, &quot;Data Name&quot;: &quot;RH 1-2-29&quot;, &quot;Text Label&quot;: &quot;RH 1-2-29&quot;, &quot;_cx&quot;: 557.4556991134789, &quot;_cy&quot;: 38.62596478802462}"></polygon>
+            <text x="557.4556991134789" y="38.62596478802462" fill="#000080" data-cx="557.4556991134789" data-cy="38.62596478802462">1-2-29</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_ac-4_vav_idf" points="398.5,84.0 417.0,84.0 420.0,87.0 432.495425248257,87.39048203900802 432.46247207336205,89.5 434.5,89.5 434.5,78.5 453.5,78.5 454.5,78.5 454.5,77.5 434.5,77.5 434.5,47.5 399.5,47.5 398.5,47.5 398.5,84.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_ac-4_vav_idf&quot;, &quot;Data Name&quot;: &quot;IDF AC-4 CO 1-2-42&quot;, &quot;Text Label&quot;: &quot;IDF AC-4 CO 1-2-42&quot;, &quot;_cx&quot;: 417.3301451695275, &quot;_cy&quot;: 66.7262372728325}"></polygon>
+            <text x="417.3301451695275" y="66.7262372728325" fill="#000080" data-cx="417.3301451695275" data-cy="66.7262372728325">idf</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-30" points="365.0,47.5 365.0,76.0 370.0,76.0 373.0,78.0 377.0,83.0 397.0,84.0 398.5,84.0 398.5,47.5 365.0,47.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-30&quot;, &quot;Data Name&quot;: &quot;CO 1-2-30&quot;, &quot;Text Label&quot;: &quot;CO 1-2-30&quot;, &quot;_cx&quot;: 382.5135684464953, &quot;_cy&quot;: 64.62035816304109}"></polygon>
+            <text x="382.5135684464953" y="64.62035816304109" fill="#000080" data-cx="382.5135684464953" data-cy="64.62035816304109">1-2-30</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-31" points="432.46247207336205,89.5 432.42341910545144,92.0 420.0,92.0 420.0,140.5 431.5,140.5 431.5,171.5 431.5,172.5 435.09487516204666,172.5 436.29487516204665,171.5 447.09487516204666,162.5 448.96446609406723,162.5 450.5,160.96446609406723 450.5,143.5 434.5,143.5 434.5,110.5 484.5,110.5 485.5,110.5 485.5,109.5 484.5,109.5 434.5,109.5 434.5,89.95434540524721 434.5,89.5 432.46247207336205,89.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-31&quot;, &quot;Data Name&quot;: &quot;CO 1-2-31&quot;, &quot;Text Label&quot;: &quot;CO 1-2-31&quot;, &quot;_cx&quot;: 433.47387018593287, &quot;_cy&quot;: 130.80042537773278}"></polygon>
+            <text x="433.47387018593287" y="130.80042537773278" fill="#000080" data-cx="433.47387018593287" data-cy="130.80042537773278">1-2-31</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-37" points="517.0,61.0 517.0,117.0 567.0,117.0 567.0,49.0 525.0,49.0 525.0,54.0 520.0,60.0 517.0,61.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-37&quot;, &quot;Data Name&quot;: &quot;RH 1-2-37&quot;, &quot;Text Label&quot;: &quot;RH 1-2-37&quot;, &quot;_cx&quot;: 542.4823334836867, &quot;_cy&quot;: 83.65163133363404}"></polygon>
+            <text x="542.4823334836867" y="83.65163133363404" fill="#000080" data-cx="542.4823334836867" data-cy="83.65163133363404">1-2-37</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-38" points="571.0,49.0 571.0,117.0 620.0,117.0 620.0,61.0 613.0,56.0 612.0,49.0 571.0,49.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-38&quot;, &quot;Data Name&quot;: &quot;RH 1-2-38&quot;, &quot;Text Label&quot;: &quot;RH 1-2-38&quot;, &quot;_cx&quot;: 595.0472103004291, &quot;_cy&quot;: 83.62804005722461}"></polygon>
+            <text x="595.0472103004291" y="83.62804005722461" fill="#000080" data-cx="595.0472103004291" data-cy="83.62804005722461">1-2-38</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-39" points="515.5,185.8699190508859 515.5,188.5 618.2139360206091,188.5 619.419095834178,187.21951769808302 515.5,185.8699190508859" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-39&quot;, &quot;Data Name&quot;: &quot;RH 1-2-39&quot;, &quot;Text Label&quot;: &quot;RH 1-2-39&quot;, &quot;_cx&quot;: 561.2628721633773, &quot;_cy&quot;: 187.48129758831791}"></polygon>
+            <text x="561.2628721633773" y="187.48129758831791" fill="#000080" data-cx="561.2628721633773" data-cy="187.48129758831791">1-2-39</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-rh_1-2-36" points="562.625,228.5 557.0,236.0 556.0,237.0 560.0,237.0 563.0,239.0 619.0,239.0 619.0,228.5 562.625,228.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-rh_1-2-36&quot;, &quot;Data Name&quot;: &quot;RH 1-2-36&quot;, &quot;Text Label&quot;: &quot;RH 1-2-36&quot;, &quot;_cx&quot;: 589.3786292012404, &quot;_cy&quot;: 233.78253289749395}"></polygon>
+            <text x="589.3786292012404" y="233.78253289749395" fill="#000080" data-cx="589.3786292012404" data-cy="233.78253289749395">1-2-36</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-35" points="484.5,198.5 485.96446609406723,198.5 488.5,198.5 489.96446609406723,198.5 490.5,199.03553390593277 490.5,197.5 488.5,197.5 488.5,195.96446609406726 488.1975732723883,196.26689282167897 487.55033220391505,188.5 490.5,188.5 490.5,185.54524372621057 487.300640003614,185.5036935963874 487.0162330817852,185.5 484.5,185.5 484.5,188.5 484.5,198.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-35&quot;, &quot;Data Name&quot;: &quot;CO 1-2-35&quot;, &quot;Text Label&quot;: &quot;CO 1-2-35&quot;, &quot;_cx&quot;: 486.7958280864048, &quot;_cy&quot;: 191.72937433995517}"></polygon>
+            <text x="486.7958280864048" y="191.72937433995517" fill="#000080" data-cx="486.7958280864048" data-cy="191.72937433995517">1-2-35</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-34" points="448.5,176.5 449.5,176.5 449.5,173.03553390593277 448.96446609406723,172.5 448.5,172.5 448.5,171.5 436.29487516204665,171.5 435.09487516204666,172.5 431.5,172.5 431.5,176.5 448.5,176.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-34&quot;, &quot;Data Name&quot;: &quot;CO 1-2-34&quot;, &quot;Text Label&quot;: &quot;CO 1-2-34&quot;, &quot;_cx&quot;: 440.7259628063158, &quot;_cy&quot;: 174.12614022850465}"></polygon>
+            <text x="440.7259628063158" y="174.12614022850465" fill="#000080" data-cx="440.7259628063158" data-cy="174.12614022850465">1-2-34</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-33" points="373.96446609406723,176.5 364.5,176.5 364.5,177.5 376.5,177.5 376.5,172.87695264839556 377.60156211871646,171.5 376.96446609406723,171.5 375.5,172.96446609406723 375.5,174.96446609406723 373.96446609406723,176.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-33&quot;, &quot;Data Name&quot;: &quot;CO 1-2-33&quot;, &quot;Text Label&quot;: &quot;CO 1-2-33&quot;, &quot;_cx&quot;: 372.27637749090957, &quot;_cy&quot;: 176.18042848661298}"></polygon>
+            <text x="372.27637749090957" y="176.18042848661298" fill="#000080" data-cx="372.27637749090957" data-cy="176.18042848661298">1-2-33</text>
+        </g>
+    
+        <g>
+            <polygon id="bms-poly-g1129_1133santonio_vav-co_1-2-32" points="326.5,177.5 328.0355339059327,177.5 363.5,177.5 363.5,176.5 329.03553390593277,176.5 328.0,176.5 328.0,177.0 326.5,177.0 326.5,177.5" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;g1129_1133santonio_vav-co_1-2-32&quot;, &quot;Data Name&quot;: &quot;CO 1-2-32&quot;, &quot;Text Label&quot;: &quot;CO 1-2-32&quot;, &quot;_cx&quot;: 345.36724137931037, &quot;_cy&quot;: 177.0051724137931}"></polygon>
+            <text x="345.36724137931037" y="177.0051724137931" fill="#000080" data-cx="345.36724137931037" data-cy="177.0051724137931">1-2-32</text>
+        </g>
+    </g>
+                        <g id="fs-layer">
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1A0" points="305.3582,689.1259 305.3582,742.1007 18.0,742.1007 18.0,538.0576 67.0,538.0576 302.0,538.0074 302.0,620.151 303.8582,620.151 303.8582,689.1259 305.3582,689.1259" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1A0&quot;, &quot;Space Class&quot;: &quot;Lobby&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1A0 | Lobby&quot;, &quot;_cx&quot;: 160.75961191968898, &quot;_cy&quot;: 640.3314955407088}"></polygon>
+            <text x="160.75961191968898" y="640.3314955407088" fill="#8b0000" data-cx="160.75961191968898" data-cy="640.3314955407088">1A0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1A2" points="405.32,316.52779999999996 405.32,428.79179999999997 311.0,428.79179999999997 311.0,316.52779999999996 405.32,316.52779999999996" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1A2&quot;, &quot;Space Class&quot;: &quot;Restroom Building - Gender Neutral&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1A2 | Restroom Building - Gender Neutral&quot;, &quot;_cx&quot;: 358.16, &quot;_cy&quot;: 372.65979999999996}"></polygon>
+            <text x="358.16" y="372.65979999999996" fill="#8b0000" data-cx="358.16" data-cy="372.65979999999996">1A2</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1A4" points="405.32,428.79179999999997 405.32,533.0576 311.0,533.0576 311.0,428.79179999999997 405.32,428.79179999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1A4&quot;, &quot;Space Class&quot;: &quot;Resilience Space&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1A4 | Resilience Space&quot;, &quot;_cx&quot;: 358.15999999999997, &quot;_cy&quot;: 480.9247}"></polygon>
+            <text x="358.15999999999997" y="480.9247" fill="#8b0000" data-cx="358.15999999999997" data-cy="480.9247">1A4</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1A6" points="513.8093,620.151 513.8093,808.024 428.4299,808.024 428.4299,803.1043 361.452,742.1007 351.9578,742.1007 351.9578,689.1259 303.8582,689.1259 303.8582,620.151 513.8093,620.151" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1A6&quot;, &quot;Space Class&quot;: &quot;Health Exam Room&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1A6 | Health Exam Room | Nez Perce&quot;, &quot;_cx&quot;: 426.7725500777332, &quot;_cy&quot;: 700.8791052659799}"></polygon>
+            <text x="426.7725500777332" y="700.8791052659799" fill="#8b0000" data-cx="426.7725500777332" data-cy="700.8791052659799">1A6</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1A7" points="351.9578,689.1259 351.9578,742.1007 305.3582,742.1007 305.3582,689.1259 351.9578,689.1259" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1A7&quot;, &quot;Space Class&quot;: &quot;Riser Room&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1A7 | Riser Room | Fire&quot;, &quot;_cx&quot;: 328.658, &quot;_cy&quot;: 715.6133000000001}"></polygon>
+            <text x="328.658" y="715.6133000000001" fill="#8b0000" data-cx="328.658" data-cy="715.6133000000001">1A7</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1I01" points="1324.5,338.5057 1210.8579,338.5057 1210.8579,330.5576 1210.8579,322.5091 1324.5,322.50739999999996 1536.0,322.50739999999996 1536.0,338.5057 1324.5,338.5057" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1I01&quot;, &quot;Space Class&quot;: &quot;Shaft&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1I01 | Shaft&quot;, &quot;_cx&quot;: 1373.4312655386918, &quot;_cy&quot;: 330.5066985361873}"></polygon>
+            <text x="1373.4312655386918" y="330.5066985361873" fill="#8b0000" data-cx="1373.4312655386918" data-cy="330.5066985361873">1I01</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1P0" points="311.0,428.79179999999997 311.0,533.0576 311.0,538.0074 302.0,538.0576 270.5,538.0576 67.0,538.0576 18.0,538.0576 18.0,329.00739999999996 67.0,329.00739999999996 311.0,329.00739999999996 311.0,428.79179999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1P0&quot;, &quot;Space Class&quot;: &quot;Electrical&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1P0 | Electrical&quot;, &quot;_cx&quot;: 164.4994707613829, &quot;_cy&quot;: 433.53211456541146}"></polygon>
+            <text x="164.4994707613829" y="433.53211456541146" fill="#8b0000" data-cx="164.4994707613829" data-cy="433.53211456541146">1P0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1Q0" points="791.5116,376.91709999999995 791.5116,310.71309999999994 855.9503,310.71309999999994 855.9503,6.007399999999961 909.0,6.007399999999961 909.0,3.0575999999999794 1008.4729,3.0575999999999794 1008.4729,376.91709999999995 791.5116,376.91709999999995" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1Q0&quot;, &quot;Space Class&quot;: &quot;MK&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1Q0 | MK&quot;, &quot;_cx&quot;: 924.7685437640297, &quot;_cy&quot;: 201.19702216506548}"></polygon>
+            <text x="924.7685437640297" y="201.19702216506548" fill="#8b0000" data-cx="924.7685437640297" data-cy="201.19702216506548">1Q0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1Q0A" points="855.9503,310.71309999999994 791.5116,310.71309999999994 791.5116,376.91709999999995 516.373,376.91709999999995 516.373,316.52779999999996 311.0,316.52779999999996 311.0,248.05759999999998 311.0,123.05759999999998 349.3431,123.00739999999996 430.3069,42.04359999999997 430.3069,3.0575999999999794 554.3069,3.0575999999999794 554.3069,6.007399999999961 632.3069,6.007399999999961 632.3069,3.0575999999999794 831.0,3.0575999999999794 831.0,6.007399999999961 855.9503,6.007399999999961 855.9503,310.71309999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1Q0A&quot;, &quot;Space Class&quot;: &quot;Lounge&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1Q0A | Lounge&quot;, &quot;_cx&quot;: 603.4767718351127, &quot;_cy&quot;: 184.09816808616074}"></polygon>
+            <text x="603.4767718351127" y="184.09816808616074" fill="#8b0000" data-cx="603.4767718351127" data-cy="184.09816808616074">1Q0A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R0" points="1155.8579,501.34759999999994 1155.8579,624.0576 1155.8579,629.0074 1133.8579,629.0074 1133.8579,498.84759999999994 1155.8579,498.84759999999994 1155.8579,501.34759999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R0&quot;, &quot;Space Class&quot;: &quot;Electrical&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R0 | Electrical&quot;, &quot;_cx&quot;: 1144.8579, &quot;_cy&quot;: 563.9274999999999}"></polygon>
+            <text x="1144.8579" y="563.9274999999999" fill="#8b0000" data-cx="1144.8579" data-cy="563.9274999999999">1R0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R1" points="1536.0,395.28069999999997 1536.0,441.95329999999996 1536.0,501.34759999999994 1516.0,501.34759999999994 1450.0,501.34759999999994 1431.0001,501.34749999999997 1362.5,501.34749999999997 1362.5,501.34759999999994 1155.8579,501.2974 1155.8579,498.84759999999994 1133.8579,498.84759999999994 1133.8579,376.86679999999996 1213.3579,376.86679999999996 1213.3579,418.50739999999996 1324.5,418.5576 1324.5,338.5057 1536.0,338.5057 1536.0,395.28069999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R1&quot;, &quot;Space Class&quot;: &quot;Restroom Building - Male&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R1 | Restroom Building - Male&quot;, &quot;_cx&quot;: 1355.3095579483424, &quot;_cy&quot;: 430.27186376936373}"></polygon>
+            <text x="1355.3095579483424" y="430.27186376936373" fill="#8b0000" data-cx="1355.3095579483424" data-cy="430.27186376936373">1R1</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R1A" points="1324.5,338.5057 1324.5,418.5576 1213.3579,418.50739999999996 1213.3579,376.86679999999996 1210.8579,376.86679999999996 1210.8579,338.5057 1324.5,338.5057" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R1A&quot;, &quot;Space Class&quot;: &quot;Shower Room Building - Male&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R1A | Shower Room Building - Male&quot;, &quot;_cx&quot;: 1268.328563977873, &quot;_cy&quot;: 378.2968685739726}"></polygon>
+            <text x="1268.328563977873" y="378.2968685739726" fill="#8b0000" data-cx="1268.328563977873" data-cy="378.2968685739726">1R1A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R2" points="1213.3579,242.55759999999998 1213.3579,280.0575 1210.8579,280.0575 1133.8579,280.0575 1133.8579,162.26760000000002 1155.8579,162.26760000000002 1155.8579,159.76760000000002 1360.5,159.76760000000002 1533.5,159.76760000000002 1536.0,159.76760000000002 1536.0,283.10429999999997 1536.0,322.50739999999996 1324.5,322.50739999999996 1324.5,242.55759999999998 1213.3579,242.55759999999998" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R2&quot;, &quot;Space Class&quot;: &quot;Restroom Building - Female&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R2 | Restroom Building - Female&quot;, &quot;_cx&quot;: 1356.4113341069806, &quot;_cy&quot;: 230.47672808460905}"></polygon>
+            <text x="1356.4113341069806" y="230.47672808460905" fill="#8b0000" data-cx="1356.4113341069806" data-cy="230.47672808460905">1R2</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R2A" points="1324.5,242.55759999999998 1324.5,322.50559999999996 1210.8579,322.5091 1210.8579,280.0575 1213.3579,280.0575 1213.3579,242.55759999999998 1324.5,242.55759999999998" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R2A&quot;, &quot;Space Class&quot;: &quot;Shower Room Building - Female&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R2A | Shower Room Building - Female&quot;, &quot;_cx&quot;: 1268.257915605682, &quot;_cy&quot;: 282.7537663576609}"></polygon>
+            <text x="1268.257915605682" y="282.7537663576609" fill="#8b0000" data-cx="1268.257915605682" data-cy="282.7537663576609">1R2A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R3" points="1155.8579,81.76760000000002 1155.8579,159.76760000000002 1155.8579,162.26760000000002 1133.8579,162.26760000000002 1133.8579,76.71730000000002 1155.8579,76.71730000000002 1155.8579,81.76760000000002" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R3&quot;, &quot;Space Class&quot;: &quot;Electrical&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R3 | Electrical&quot;, &quot;_cx&quot;: 1144.8578999999997, &quot;_cy&quot;: 119.49245}"></polygon>
+            <text x="1144.8578999999997" y="119.49245" fill="#8b0000" data-cx="1144.8578999999997" data-cy="119.49245">1R3</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R4" points="1360.5,81.76760000000002 1360.5,159.76760000000002 1155.8579,159.76760000000002 1155.8579,81.76760000000002 1360.5,81.76760000000002" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R4&quot;, &quot;Space Class&quot;: &quot;Storage&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R4 | Storage&quot;, &quot;_cx&quot;: 1258.17895, &quot;_cy&quot;: 120.76760000000002}"></polygon>
+            <text x="1258.17895" y="120.76760000000002" fill="#8b0000" data-cx="1258.17895" data-cy="120.76760000000002">1R4</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R5" points="1533.5,81.77829999999994 1533.5,159.76760000000002 1360.5,159.76760000000002 1360.5,81.77829999999994 1533.5,81.77829999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R5&quot;, &quot;Space Class&quot;: &quot;Storage&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R5 | Storage | MK Storage&quot;, &quot;_cx&quot;: 1447.0000000000002, &quot;_cy&quot;: 120.77294999999998}"></polygon>
+            <text x="1447.0000000000002" y="120.77294999999998" fill="#8b0000" data-cx="1447.0000000000002" data-cy="120.77294999999998">1R5</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R6" points="1620.0003,81.77829999999994 1620.0003,144.3216 1533.5,144.3216 1533.5,81.77829999999994 1620.0003,81.77829999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R6&quot;, &quot;Space Class&quot;: &quot;Phone Room&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R6 | Phone Room | Phone Room 1R6 | (1)&quot;, &quot;_cx&quot;: 1576.75015, &quot;_cy&quot;: 113.04994999999997}"></polygon>
+            <text x="1576.75015" y="113.04994999999997" fill="#8b0000" data-cx="1576.75015" data-cy="113.04994999999997">1R6</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1R7" points="1704.0007,81.77829999999994 1704.0007,144.3216 1620.0003,144.3216 1620.0003,81.77829999999994 1704.0007,81.77829999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1R7&quot;, &quot;Space Class&quot;: &quot;Phone Room&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1R7 | Phone Room | Phone Room 1R7 | (1)&quot;, &quot;_cx&quot;: 1662.0004999999999, &quot;_cy&quot;: 113.04994999999997}"></polygon>
+            <text x="1662.0004999999999" y="113.04994999999997" fill="#8b0000" data-cx="1662.0004999999999" data-cy="113.04994999999997">1R7</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S0" points="1704.0007,144.3216 1704.0007,283.10429999999997 1655.5031,283.10429999999997 1595.753,283.10429999999997 1536.0,283.10429999999997 1536.0,159.76760000000002 1533.5,159.76760000000002 1533.5,144.3216 1620.0003,144.3216 1704.0007,144.3216" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S0&quot;, &quot;Space Class&quot;: &quot;Meeting Room - Small&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S0 | Meeting Room - Small | Gila | (6)&quot;, &quot;_cx&quot;: 1619.8593928507491, &quot;_cy&quot;: 213.61098449704278}"></polygon>
+            <text x="1619.8593928507491" y="213.61098449704278" fill="#8b0000" data-cx="1619.8593928507491" data-cy="213.61098449704278">1S0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S2A" points="1704.0007,339.157 1704.0007,395.28069999999997 1629.9371,395.28069999999997 1629.9371,339.157 1655.5031,339.157 1704.0007,339.157" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S2A&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S2A&quot;, &quot;_cx&quot;: 1666.9689, &quot;_cy&quot;: 367.21885}"></polygon>
+            <text x="1666.9689" y="367.21885" fill="#8b0000" data-cx="1666.9689" data-cy="367.21885">1S2A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S2B" points="1629.9371,395.28069999999997 1572.835,395.28069999999997 1572.835,339.157 1629.9371,339.157 1629.9371,395.28069999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S2B&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S2B&quot;, &quot;_cx&quot;: 1601.38605, &quot;_cy&quot;: 367.2188499999999}"></polygon>
+            <text x="1601.38605" y="367.2188499999999" fill="#8b0000" data-cx="1601.38605" data-cy="367.2188499999999">1S2B</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S2C" points="1536.0,283.10429999999997 1599.3223,283.10429999999997 1599.3223,339.157 1536.0,339.157 1536.0,283.10429999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S2C&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S2C&quot;, &quot;_cx&quot;: 1567.66115, &quot;_cy&quot;: 311.13064999999995}"></polygon>
+            <text x="1567.66115" y="311.13064999999995" fill="#8b0000" data-cx="1567.66115" data-cy="311.13064999999995">1S2C</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S2D" points="1657.0272,339.157 1599.3223,339.157 1599.3223,283.10429999999997 1657.0272,283.10429999999997 1657.0272,339.157" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S2D&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S2D&quot;, &quot;_cx&quot;: 1628.1747500000001, &quot;_cy&quot;: 311.13064999999995}"></polygon>
+            <text x="1628.1747500000001" y="311.13064999999995" fill="#8b0000" data-cx="1628.1747500000001" data-cy="311.13064999999995">1S2D</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S4A" points="1599.1002,451.4482 1648.8293,451.4482 1648.8293,507.55749999999995 1599.1002,507.55749999999995 1599.1002,451.4482" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S4A&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S4A&quot;, &quot;_cx&quot;: 1623.9647500000003, &quot;_cy&quot;: 479.5028499999999}"></polygon>
+            <text x="1623.9647500000003" y="479.5028499999999" fill="#8b0000" data-cx="1623.9647500000003" data-cy="479.5028499999999">1S4A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S4B" points="1536.0,505.00739999999996 1536.0,451.4482 1599.1002,451.4482 1599.1002,505.00739999999996 1536.0,505.00739999999996" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S4B&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S4B&quot;, &quot;_cx&quot;: 1567.5500999999997, &quot;_cy&quot;: 478.2278}"></polygon>
+            <text x="1567.5500999999997" y="478.2278" fill="#8b0000" data-cx="1567.5500999999997" data-cy="478.2278">1S4B</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S4C" points="1569.1699,451.4482 1569.1699,395.28069999999997 1626.272,395.28069999999997 1626.272,451.4482 1569.1699,451.4482" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S4C&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S4C&quot;, &quot;_cx&quot;: 1597.7209500000001, &quot;_cy&quot;: 423.36445}"></polygon>
+            <text x="1597.7209500000001" y="423.36445" fill="#8b0000" data-cx="1597.7209500000001" data-cy="423.36445">1S4C</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S4D" points="1704.0007,395.28069999999997 1704.0007,451.4482 1626.272,451.4482 1626.272,395.28069999999997 1704.0007,395.28069999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S4D&quot;, &quot;Space Class&quot;: &quot;Office - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S4D&quot;, &quot;_cx&quot;: 1665.1363500000002, &quot;_cy&quot;: 423.36445}"></polygon>
+            <text x="1665.1363500000002" y="423.36445" fill="#8b0000" data-cx="1665.1363500000002" data-cy="423.36445">1S4D</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S6" points="1593.0,505.00739999999996 1593.0,624.0576 1593.0,629.0074 1516.0,629.0074 1516.0,624.057 1516.0,562.7801 1516.0,501.34759999999994 1536.0,501.34759999999994 1536.0,505.00739999999996 1593.0,505.00739999999996" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S6&quot;, &quot;Space Class&quot;: &quot;Janitorial&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S6 | Janitorial&quot;, &quot;_cx&quot;: 1554.2831780996871, &quot;_cy&quot;: 566.521795781938}"></polygon>
+            <text x="1554.2831780996871" y="566.521795781938" fill="#8b0000" data-cx="1554.2831780996871" data-cy="566.521795781938">1S6</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S8A" points="1440.4998,561.0975999999999 1362.5,561.0975999999999 1362.5,501.34749999999997 1440.4998,501.34749999999997 1440.4998,561.0975999999999" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S8A&quot;, &quot;Space Class&quot;: &quot;Office - Medium&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S8A&quot;, &quot;_cx&quot;: 1401.4999, &quot;_cy&quot;: 531.22255}"></polygon>
+            <text x="1401.4999" y="531.22255" fill="#8b0000" data-cx="1401.4999" data-cy="531.22255">1S8A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S8B" points="1516.0,562.7801 1440.4998,562.7801 1440.4998,501.34759999999994 1516.0,501.34759999999994 1516.0,562.7801" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S8B&quot;, &quot;Space Class&quot;: &quot;Office - Medium&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S8B&quot;, &quot;_cx&quot;: 1478.2499000000003, &quot;_cy&quot;: 532.06385}"></polygon>
+            <text x="1478.2499000000003" y="532.06385" fill="#8b0000" data-cx="1478.2499000000003" data-cy="532.06385">1S8B</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S8C" points="1516.0,624.057 1450.0,624.057 1450.0,562.7801 1516.0,562.7801 1516.0,624.057" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S8C&quot;, &quot;Space Class&quot;: &quot;Office - Medium&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S8C&quot;, &quot;_cx&quot;: 1482.9999999999998, &quot;_cy&quot;: 593.41855}"></polygon>
+            <text x="1482.9999999999998" y="593.41855" fill="#8b0000" data-cx="1482.9999999999998" data-cy="593.41855">1S8C</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1S9" points="1362.5,624.0576 1155.8579,624.0576 1155.8579,501.2974 1362.5,501.34759999999994 1362.5,624.0576" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1S9&quot;, &quot;Space Class&quot;: &quot;IDF&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1S9 | IDF&quot;, &quot;_cx&quot;: 1259.1719067598428, &quot;_cy&quot;: 562.6900491444853}"></polygon>
+            <text x="1259.1719067598428" y="562.6900491444853" fill="#8b0000" data-cx="1259.1719067598428" data-cy="562.6900491444853">1S9</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1SB" points="1728.8478,707.1043 1728.8478,808.024 1678.0007,808.024 1678.0007,707.1043 1728.8478,707.1043" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1SB&quot;, &quot;Space Class&quot;: &quot;Daily Bike Parking&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1SB | Daily Bike Parking | Storage&quot;, &quot;_cx&quot;: 1703.42425, &quot;_cy&quot;: 757.5641499999999}"></polygon>
+            <text x="1703.42425" y="757.5641499999999" fill="#8b0000" data-cx="1703.42425" data-cy="757.5641499999999">1SB</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1SC" points="1575.1888,707.1043 1575.1888,808.024 1372.7661,808.024 1372.7667,707.1043 1575.1888,707.1043" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1SC&quot;, &quot;Space Class&quot;: &quot;Copy and Print&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1SC | Copy and Print&quot;, &quot;_cx&quot;: 1473.9775999999256, &quot;_cy&quot;: 757.564174927997}"></polygon>
+            <text x="1473.9775999999256" y="757.564174927997" fill="#8b0000" data-cx="1473.9775999999256" data-cy="757.564174927997">1SC</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1SL" points="1372.7667,707.1043 1372.7661,808.024 1032.571,808.0467 1032.571,707.1043 1372.7667,707.1043" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1SL&quot;, &quot;Space Class&quot;: &quot;Lounge&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1SL | Lounge&quot;, &quot;_cx&quot;: 1202.6623239951784, &quot;_cy&quot;: 757.5698103767796}"></polygon>
+            <text x="1202.6623239951784" y="757.5698103767796" fill="#8b0000" data-cx="1202.6623239951784" data-cy="757.5698103767796">1SL</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1SM" points="1704.0007,507.55749999999995 1704.0007,624.0576 1593.0,624.0576 1593.0,507.55749999999995 1599.217,507.55749999999995 1648.8293,507.55749999999995 1704.0007,507.55749999999995" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1SM&quot;, &quot;Space Class&quot;: &quot;Mail Area&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1SM | Mail Area&quot;, &quot;_cx&quot;: 1648.50035, &quot;_cy&quot;: 565.80755}"></polygon>
+            <text x="1648.50035" y="565.80755" fill="#8b0000" data-cx="1648.50035" data-cy="565.80755">1SM</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1Y0" points="1032.571,499.5732 1032.571,808.0419999999999 693.0025,808.024 693.0025,499.5732 1032.571,499.5732" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1Y0&quot;, &quot;Space Class&quot;: &quot;Tech Talk&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1Y0 | Tech Talk | Tongass | (31)&quot;, &quot;_cx&quot;: 862.7884012775734, &quot;_cy&quot;: 653.8031000437659}"></polygon>
+            <text x="862.7884012775734" y="653.8031000437659" fill="#8b0000" data-cx="862.7884012775734" data-cy="653.8031000437659">1Y0</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-1Y2" points="693.0025,499.5732 693.0025,808.024 513.8093,808.024 513.8093,620.151 517.2525,620.151 516.5025,471.68649999999997 554.5755,471.68649999999997 690.5025,471.68649999999997 690.5025,499.5732 693.0025,499.5732" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-1Y2&quot;, &quot;Space Class&quot;: &quot;Meeting Room - Large&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;1Y2 | Meeting Room - Large | Toiyabe | (18)&quot;, &quot;_cx&quot;: 603.9741799205098, &quot;_cy&quot;: 640.72837850303}"></polygon>
+            <text x="603.9741799205098" y="640.72837850303" fill="#8b0000" data-cx="603.9741799205098" data-cy="640.72837850303">1Y2</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1001" points="1064.3579,81.71730000000002 1064.3579,376.91709999999995 1010.9729,376.91709999999995 1008.4729,376.91709999999995 1008.4729,3.0575999999999794 1064.3579,3.0575999999999794 1064.3579,79.26760000000002 1064.3579,81.71730000000002" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1001&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1001 | Primary Circulation&quot;, &quot;_cx&quot;: 1036.4154, &quot;_cy&quot;: 189.98734999999996}"></polygon>
+            <text x="1036.4154" y="189.98734999999996" fill="#8b0000" data-cx="1036.4154" data-cy="189.98734999999996">C1001</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1002" points="1769.9794,628.213 1769.9794,699.213 1769.9794,707.1043 1731.3478,707.1043 1706.5007,707.1043 1706.5007,624.0576 1704.0007,624.0576 1704.0007,507.55749999999995 1704.0007,441.95329999999996 1704.0007,395.28069999999997 1704.0007,337.292 1704.0007,283.10429999999997 1704.0007,144.3216 1704.0007,81.77829999999994 1706.5007,81.77829999999994 1706.5007,6.007399999999961 1769.9794,6.007399999999961 1769.9794,68.21299999999997 1769.9794,123.09069999999997 1769.9794,171.09069999999997 1769.9794,219.09069999999997 1769.9794,267.09069999999997 1769.9794,314.21299999999997 1769.9794,382.21299999999997 1769.9794,437.09069999999997 1769.9794,485.09069999999997 1769.9794,533.0907 1769.9794,581.0907 1769.9794,628.213" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1002&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1002 | Primary Circulation&quot;, &quot;_cx&quot;: 1737.2648385654138, &quot;_cy&quot;: 356.4483085759379}"></polygon>
+            <text x="1737.2648385654138" y="356.4483085759379" fill="#8b0000" data-cx="1737.2648385654138" data-cy="356.4483085759379">C1002</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1003" points="1769.9794,707.1043 1769.9794,754.0907 1769.9794,808.024 1728.8478,808.024 1728.8478,707.1043 1769.9794,707.1043" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1003&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1003 | Primary Circulation&quot;, &quot;_cx&quot;: 1749.4135999999996, &quot;_cy&quot;: 757.5641499999999}"></polygon>
+            <text x="1749.4135999999996" y="757.5641499999999" fill="#8b0000" data-cx="1749.4135999999996" data-cy="757.5641499999999">C1003</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C101" points="516.5025,471.68649999999997 517.2525,620.151 513.8093,620.151 302.0,620.151 302.0,538.0576 302.0,538.0074 311.0,538.0074 311.0,533.0576 405.32,533.0576 405.32,428.79179999999997 405.32,316.52779999999996 516.373,316.52779999999996 516.373,376.91709999999995 554.5755,376.91709999999995 554.5755,471.68649999999997 516.5025,471.68649999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C101&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C101 | Primary Circulation&quot;, &quot;_cx&quot;: 446.1104343483137, &quot;_cy&quot;: 486.0022026613018}"></polygon>
+            <text x="446.1104343483137" y="486.0022026613018" fill="#8b0000" data-cx="446.1104343483137" data-cy="486.0022026613018">C101</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C102" points="1010.9729,376.91709999999995 1010.9729,499.5732 690.5025,499.5732 690.5025,471.68649999999997 554.5755,471.68649999999997 554.5755,376.91709999999995 1008.4729,376.91709999999995 1010.9729,376.91709999999995" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C102&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C102 | Primary Circulation&quot;, &quot;_cx&quot;: 794.4122101524499, &quot;_cy&quot;: 434.8035615121346}"></polygon>
+            <text x="794.4122101524499" y="434.8035615121346" fill="#8b0000" data-cx="794.4122101524499" data-cy="434.8035615121346">C102</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C103" points="1133.8579,498.84759999999994 1133.8579,626.5074 1032.571,626.5074 1032.571,499.5732 1010.9729,499.5732 1010.9729,376.91709999999995 1064.3579,376.91709999999995 1064.3579,81.71730000000002 1064.3579,79.26760000000002 1133.8579,79.26760000000002 1133.8579,162.26760000000002 1133.8579,280.0575 1210.8579,280.0575 1210.8579,330.5576 1210.8579,376.86679999999996 1133.8579,376.86679999999996 1133.8579,498.84759999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C103&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C103 | Primary Circulation&quot;, &quot;_cx&quot;: 1098.026489414973, &quot;_cy&quot;: 374.7311619700435}"></polygon>
+            <text x="1098.026489414973" y="374.7311619700435" fill="#8b0000" data-cx="1098.026489414973" data-cy="374.7311619700435">C103</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C104" points="1706.5007,6.007399999999961 1706.5007,81.77829999999994 1620.0003,81.77829999999994 1533.5,81.77829999999994 1360.5,81.76760000000002 1155.8579,81.76760000000002 1155.8579,76.71730000000002 1133.8579,76.71730000000002 1133.8579,79.24249999999995 1133.8579,79.26760000000002 1064.3579,79.26760000000002 1064.3579,3.0575999999999794 1118.0,3.0575999999999794 1118.0,6.007399999999961 1206.0,6.007399999999961 1206.0,3.0575999999999794 1396.5,3.0575999999999794 1396.5,6.007399999999961 1488.0,6.007399999999961 1488.0,3.0575999999999794 1689.0,3.0575999999999794 1689.0,6.007399999999961 1706.5007,6.007399999999961" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C104&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C104 | Primary Circulation&quot;, &quot;_cx&quot;: 1387.5133273823449, &quot;_cy&quot;: 42.64225261184662}"></polygon>
+            <text x="1387.5133273823449" y="42.64225261184662" fill="#8b0000" data-cx="1387.5133273823449" data-cy="42.64225261184662">C104</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C118" points="1706.5007,624.0576 1706.5007,707.1043 1678.0007,707.1043 1678.0007,704.554 1575.1888,704.554 1575.1888,707.1043 1372.7667,707.1043 1032.571,707.1043 1032.571,626.5074 1133.8579,626.5074 1133.8579,629.0074 1155.8579,629.0074 1155.8579,624.0576 1362.5,624.0576 1439.25,624.057 1450.0,624.057 1516.0,624.057 1516.0,629.0074 1593.0,629.0074 1593.0,624.0576 1704.0007,624.0576 1706.5007,624.0576" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C118&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C118 | Primary Circulation&quot;, &quot;_cx&quot;: 1368.7648601076787, &quot;_cy&quot;: 665.9189377184783}"></polygon>
+            <text x="1368.7648601076787" y="665.9189377184783" fill="#8b0000" data-cx="1368.7648601076787" data-cy="665.9189377184783">C118</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C120" points="1678.0007,704.554 1678.0007,808.024 1575.1888,808.024 1575.1888,704.554 1678.0007,704.554" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C120&quot;, &quot;Space Class&quot;: &quot;Primary Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C120 | Primary Circulation&quot;, &quot;_cx&quot;: 1626.59475, &quot;_cy&quot;: 756.2890000000001}"></polygon>
+            <text x="1626.59475" y="756.2890000000001" fill="#8b0000" data-cx="1626.59475" data-cy="756.2890000000001">C120</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1S2A" points="1704.0007,283.10429999999997 1704.0007,339.157 1657.0272,339.157 1657.0272,283.10429999999997 1704.0007,283.10429999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1S2A&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1S2A | Team Circulation&quot;, &quot;_cx&quot;: 1680.5139499999998, &quot;_cy&quot;: 311.1306499999999}"></polygon>
+            <text x="1680.5139499999998" y="311.1306499999999" fill="#8b0000" data-cx="1680.5139499999998" data-cy="311.1306499999999">C1S2A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1S2B" points="1572.835,339.157 1572.835,395.28069999999997 1536.0,395.28069999999997 1536.0,339.157 1572.835,339.157" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1S2B&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1S2B | Team Circulation&quot;, &quot;_cx&quot;: 1554.4175000000002, &quot;_cy&quot;: 367.21885}"></polygon>
+            <text x="1554.4175000000002" y="367.21885" fill="#8b0000" data-cx="1554.4175000000002" data-cy="367.21885">C1S2B</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1S4A" points="1704.0007,451.4482 1704.0007,507.55749999999995 1648.8293,507.55749999999995 1648.8293,451.4482 1704.0007,451.4482" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1S4A&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1S4A | Team Circulation&quot;, &quot;_cx&quot;: 1676.4150000000002, &quot;_cy&quot;: 479.5028499999999}"></polygon>
+            <text x="1676.4150000000002" y="479.5028499999999" fill="#8b0000" data-cx="1676.4150000000002" data-cy="479.5028499999999">C1S4A</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1S4B" points="1536.0,395.28069999999997 1569.1699,395.28069999999997 1569.1699,451.4482 1536.0,451.4482 1536.0,395.28069999999997" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1S4B&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1S4B | Team Circulation&quot;, &quot;_cx&quot;: 1552.5849499999997, &quot;_cy&quot;: 423.3644499999999}"></polygon>
+            <text x="1552.5849499999997" y="423.3644499999999" fill="#8b0000" data-cx="1552.5849499999997" data-cy="423.3644499999999">C1S4B</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-C1S8X" points="1362.5,561.0975999999999 1440.4998,561.0975999999999 1440.4998,562.7801 1450.0,562.7801 1450.0,624.057 1439.25,624.057 1362.5,624.0576 1362.5,561.0975999999999" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-C1S8X&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;C1S8X | Team Circulation&quot;, &quot;_cx&quot;: 1406.1364377202501, &quot;_cy&quot;: 592.6665870326942}"></polygon>
+            <text x="1406.1364377202501" y="592.6665870326942" fill="#8b0000" data-cx="1406.1364377202501" data-cy="592.6665870326942">C1S8X</text>
+        </g>
+    
+        <g>
+            <polygon id="fs-poly-US-PAO-1129-1-W100" points="2873.0,240.00739999999996 2873.0,329.00739999999996 2875.9999,329.00739999999996 2875.9999,527.0576 2873.0,527.0576 2873.0,618.5576 2876.0,618.5074 2876.0,729.1043 2837.6066,729.1043 2758.6869,808.024 2611.2671,808.024 2607.2671,808.024 2024.3638,808.024 1769.9794,808.024 1769.9794,754.0907 1769.9794,707.1043 1769.9794,699.213 1769.9794,628.213 1769.9794,581.0907 1769.9794,533.0907 1769.9794,485.09069999999997 1769.9794,437.09069999999997 1769.9794,382.21299999999997 1769.9794,314.21299999999997 1769.9794,267.09069999999997 1769.9794,219.09069999999997 1769.9794,171.09069999999997 1769.9794,123.09069999999997 1769.9794,68.21299999999997 1769.9794,6.007399999999961 1780.5,6.007399999999961 1780.5,3.0575999999999794 1967.0,3.0575999999999794 1967.0,6.007399999999961 2064.0,6.007399999999961 2064.0,3.0575999999999794 2264.625,3.0575999999999794 2264.6268,6.030399999999986 2354.375,6.0575999999999794 2354.375,3.0575999999999794 2551.0,3.0575999999999794 2551.0,6.007399999999961 2640.75,6.007399999999961 2640.75,3.0575999999999794 2756.0,3.0575999999999794 2756.0,41.35050000000001 2837.3135,122.66779999999994 2876.0,122.71799999999996 2876.0,240.00739999999996 2873.0,240.00739999999996" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-1129-1-W100&quot;, &quot;Space Class&quot;: &quot;Expansion&quot;, &quot;Assigned&quot;: &quot;None&quot;, &quot;Title&quot;: &quot;W100 | Expansion&quot;, &quot;_cx&quot;: 2312.715786152808, &quot;_cy&quot;: 407.77751270088163}"></polygon>
+            <text x="2312.715786152808" y="407.77751270088163" fill="#8b0000" data-cx="2312.715786152808" data-cy="407.77751270088163">W100</text>
+        </g>
+    </g>
+                        <!-- Dynamic Visual Anchor Dots -->
+                        <circle id="anchor-dot-sw" r="6" fill="limegreen" stroke="black" stroke-width="1.5" pointer-events="none" />
+                        <circle id="anchor-dot-center" r="6" fill="magenta" stroke="black" stroke-width="1.5" pointer-events="none" />
+                    </g>
+                </svg>
+            </div>
+        </div>
+        
+        <div id="popup"></div>
+
+        <div id="table-container">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Floor Scope Room</th>
+                        <th>Mapped BMS Zones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1A0')">1A0</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1A2')">1A2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-24')">g1129_1133santonio_vav-co_1-2-24</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1A4')">1A4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-20')">g1129_1133santonio_vav-co_1-1-20</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1A6')">1A6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-26')">g1129_1133santonio_vav-rh_1-2-26</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1A7')">1A7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-26')">g1129_1133santonio_vav-rh_1-2-26</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1I01')">1I01</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1P0')">1P0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-25')">g1129_1133santonio_vav-rh_1-2-25</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1Q0')">1Q0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-17')">g1129_1133santonio_vav-rh_1-1-17</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1Q0A')">1Q0A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-17')">g1129_1133santonio_vav-rh_1-1-17</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R0')">1R0</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R1')">1R1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-31')">g1129_1133santonio_vav-co_1-2-31</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R1A')">1R1A</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R2')">1R2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_ac-4_vav_idf')">g1129_1133santonio_ac-4_vav_idf</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-30')">g1129_1133santonio_vav-co_1-2-30</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R2A')">1R2A</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R3')">1R3</a></td><td>Not Served</td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R4')">1R4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-15')">g1129_1133santonio_vav-co_1-1-15</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R5')">1R5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-15')">g1129_1133santonio_vav-co_1-1-15</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R6')">1R6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-16')">g1129_1133santonio_vav-co_1-1-16</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1R7')">1R7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-16')">g1129_1133santonio_vav-co_1-1-16</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S0')">1S0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-14')">g1129_1133santonio_vav-co_1-1-14</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S2A')">1S2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S2B')">1S2B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S2C')">1S2C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S2D')">1S2D</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S4A')">1S4A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S4B')">1S4B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S4C')">1S4C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S4D')">1S4D</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S6')">1S6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-31')">g1129_1133santonio_vav-co_1-2-31</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-34')">g1129_1133santonio_vav-co_1-2-34</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S8A')">1S8A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-11')">g1129_1133santonio_vav-co_1-1-11</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S8B')">1S8B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-11')">g1129_1133santonio_vav-co_1-1-11</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S8C')">1S8C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-11')">g1129_1133santonio_vav-co_1-1-11</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1S9')">1S9</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_ac-3_vav_idf')">g1129_1133santonio_ac-3_vav_idf</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1SB')">1SB</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1SC')">1SC</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1SL')">1SL</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1SM')">1SM</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-8')">g1129_1133santonio_vav-co_1-1-8</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1Y0')">1Y0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-18')">g1129_1133santonio_vav-rh_1-1-18</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-1Y2')">1Y2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-19')">g1129_1133santonio_vav-rh_1-1-19</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1001')">C1001</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-7')">g1129_1133santonio_vav-rh_1-1-7</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-27')">g1129_1133santonio_vav-rh_1-2-27</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1002')">C1002</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-8')">g1129_1133santonio_vav-co_1-1-8</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-35')">g1129_1133santonio_vav-co_1-2-35</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1003')">C1003</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-9')">g1129_1133santonio_vav-rh_1-1-9</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C101')">C101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-20')">g1129_1133santonio_vav-co_1-1-20</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C102')">C102</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-17')">g1129_1133santonio_vav-rh_1-1-17</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C103')">C103</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C104')">C104</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-7')">g1129_1133santonio_vav-rh_1-1-7</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C118')">C118</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-33')">g1129_1133santonio_vav-co_1-2-33</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-2-32')">g1129_1133santonio_vav-co_1-2-32</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C120')">C120</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-10')">g1129_1133santonio_vav-rh_1-1-10</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1S2A')">C1S2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1S2B')">C1S2B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-13')">g1129_1133santonio_vav-co_1-1-13</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1S4A')">C1S4A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1S4B')">C1S4B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-12')">g1129_1133santonio_vav-co_1-1-12</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-C1S8X')">C1S8X</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-11')">g1129_1133santonio_vav-co_1-1-11</a></td></tr><tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1129-1-W100')">W100</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-40')">g1129_1133santonio_vav-rh_1-2-40</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-41')">g1129_1133santonio_vav-rh_1-2-41</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-9')">g1129_1133santonio_vav-rh_1-1-9</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-8')">g1129_1133santonio_vav-co_1-1-8</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-1')">g1129_1133santonio_vav-rh_1-1-1</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-3')">g1129_1133santonio_vav-co_1-1-3</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-2')">g1129_1133santonio_vav-rh_1-1-2</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-4')">g1129_1133santonio_vav-rh_1-1-4</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-1-5')">g1129_1133santonio_vav-rh_1-1-5</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-co_1-1-6')">g1129_1133santonio_vav-co_1-1-6</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-29')">g1129_1133santonio_vav-rh_1-2-29</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-37')">g1129_1133santonio_vav-rh_1-2-37</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-38')">g1129_1133santonio_vav-rh_1-2-38</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1129_1133santonio_vav-rh_1-2-39')">g1129_1133santonio_vav-rh_1-2-39</a></td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <script>
+            const fsCx = 1447.0;
+            const fsCy = 405.55215;
+            const allFsPts = [[305.3582, 689.1259], [305.3582, 742.1007], [18.0, 742.1007], [18.0, 538.0576], [67.0, 538.0576], [302.0, 538.0074], [302.0, 620.151], [303.8582, 620.151], [303.8582, 689.1259], [305.3582, 689.1259], [405.32, 316.52779999999996], [405.32, 428.79179999999997], [311.0, 428.79179999999997], [311.0, 316.52779999999996], [405.32, 316.52779999999996], [405.32, 428.79179999999997], [405.32, 533.0576], [311.0, 533.0576], [311.0, 428.79179999999997], [405.32, 428.79179999999997], [513.8093, 620.151], [513.8093, 808.024], [428.4299, 808.024], [428.4299, 803.1043], [361.452, 742.1007], [351.9578, 742.1007], [351.9578, 689.1259], [303.8582, 689.1259], [303.8582, 620.151], [513.8093, 620.151], [351.9578, 689.1259], [351.9578, 742.1007], [305.3582, 742.1007], [305.3582, 689.1259], [351.9578, 689.1259], [1324.5, 338.5057], [1210.8579, 338.5057], [1210.8579, 330.5576], [1210.8579, 322.5091], [1324.5, 322.50739999999996], [1536.0, 322.50739999999996], [1536.0, 338.5057], [1324.5, 338.5057], [311.0, 428.79179999999997], [311.0, 533.0576], [311.0, 538.0074], [302.0, 538.0576], [270.5, 538.0576], [67.0, 538.0576], [18.0, 538.0576], [18.0, 329.00739999999996], [67.0, 329.00739999999996], [311.0, 329.00739999999996], [311.0, 428.79179999999997], [791.5116, 376.91709999999995], [791.5116, 310.71309999999994], [855.9503, 310.71309999999994], [855.9503, 6.007399999999961], [909.0, 6.007399999999961], [909.0, 3.0575999999999794], [1008.4729, 3.0575999999999794], [1008.4729, 376.91709999999995], [791.5116, 376.91709999999995], [855.9503, 310.71309999999994], [791.5116, 310.71309999999994], [791.5116, 376.91709999999995], [516.373, 376.91709999999995], [516.373, 316.52779999999996], [311.0, 316.52779999999996], [311.0, 248.05759999999998], [311.0, 123.05759999999998], [349.3431, 123.00739999999996], [430.3069, 42.04359999999997], [430.3069, 3.0575999999999794], [554.3069, 3.0575999999999794], [554.3069, 6.007399999999961], [632.3069, 6.007399999999961], [632.3069, 3.0575999999999794], [831.0, 3.0575999999999794], [831.0, 6.007399999999961], [855.9503, 6.007399999999961], [855.9503, 310.71309999999994], [1155.8579, 501.34759999999994], [1155.8579, 624.0576], [1155.8579, 629.0074], [1133.8579, 629.0074], [1133.8579, 498.84759999999994], [1155.8579, 498.84759999999994], [1155.8579, 501.34759999999994], [1536.0, 395.28069999999997], [1536.0, 441.95329999999996], [1536.0, 501.34759999999994], [1516.0, 501.34759999999994], [1450.0, 501.34759999999994], [1431.0001, 501.34749999999997], [1362.5, 501.34749999999997], [1362.5, 501.34759999999994], [1155.8579, 501.2974], [1155.8579, 498.84759999999994], [1133.8579, 498.84759999999994], [1133.8579, 376.86679999999996], [1213.3579, 376.86679999999996], [1213.3579, 418.50739999999996], [1324.5, 418.5576], [1324.5, 338.5057], [1536.0, 338.5057], [1536.0, 395.28069999999997], [1324.5, 338.5057], [1324.5, 418.5576], [1213.3579, 418.50739999999996], [1213.3579, 376.86679999999996], [1210.8579, 376.86679999999996], [1210.8579, 338.5057], [1324.5, 338.5057], [1213.3579, 242.55759999999998], [1213.3579, 280.0575], [1210.8579, 280.0575], [1133.8579, 280.0575], [1133.8579, 162.26760000000002], [1155.8579, 162.26760000000002], [1155.8579, 159.76760000000002], [1360.5, 159.76760000000002], [1533.5, 159.76760000000002], [1536.0, 159.76760000000002], [1536.0, 283.10429999999997], [1536.0, 322.50739999999996], [1324.5, 322.50739999999996], [1324.5, 242.55759999999998], [1213.3579, 242.55759999999998], [1324.5, 242.55759999999998], [1324.5, 322.50559999999996], [1210.8579, 322.5091], [1210.8579, 280.0575], [1213.3579, 280.0575], [1213.3579, 242.55759999999998], [1324.5, 242.55759999999998], [1155.8579, 81.76760000000002], [1155.8579, 159.76760000000002], [1155.8579, 162.26760000000002], [1133.8579, 162.26760000000002], [1133.8579, 76.71730000000002], [1155.8579, 76.71730000000002], [1155.8579, 81.76760000000002], [1360.5, 81.76760000000002], [1360.5, 159.76760000000002], [1155.8579, 159.76760000000002], [1155.8579, 81.76760000000002], [1360.5, 81.76760000000002], [1533.5, 81.77829999999994], [1533.5, 159.76760000000002], [1360.5, 159.76760000000002], [1360.5, 81.77829999999994], [1533.5, 81.77829999999994], [1620.0003, 81.77829999999994], [1620.0003, 144.3216], [1533.5, 144.3216], [1533.5, 81.77829999999994], [1620.0003, 81.77829999999994], [1704.0007, 81.77829999999994], [1704.0007, 144.3216], [1620.0003, 144.3216], [1620.0003, 81.77829999999994], [1704.0007, 81.77829999999994], [1704.0007, 144.3216], [1704.0007, 283.10429999999997], [1655.5031, 283.10429999999997], [1595.753, 283.10429999999997], [1536.0, 283.10429999999997], [1536.0, 159.76760000000002], [1533.5, 159.76760000000002], [1533.5, 144.3216], [1620.0003, 144.3216], [1704.0007, 144.3216], [1704.0007, 339.157], [1704.0007, 395.28069999999997], [1629.9371, 395.28069999999997], [1629.9371, 339.157], [1655.5031, 339.157], [1704.0007, 339.157], [1629.9371, 395.28069999999997], [1572.835, 395.28069999999997], [1572.835, 339.157], [1629.9371, 339.157], [1629.9371, 395.28069999999997], [1536.0, 283.10429999999997], [1599.3223, 283.10429999999997], [1599.3223, 339.157], [1536.0, 339.157], [1536.0, 283.10429999999997], [1657.0272, 339.157], [1599.3223, 339.157], [1599.3223, 283.10429999999997], [1657.0272, 283.10429999999997], [1657.0272, 339.157], [1599.1002, 451.4482], [1648.8293, 451.4482], [1648.8293, 507.55749999999995], [1599.1002, 507.55749999999995], [1599.1002, 451.4482], [1536.0, 505.00739999999996], [1536.0, 451.4482], [1599.1002, 451.4482], [1599.1002, 505.00739999999996], [1536.0, 505.00739999999996], [1569.1699, 451.4482], [1569.1699, 395.28069999999997], [1626.272, 395.28069999999997], [1626.272, 451.4482], [1569.1699, 451.4482], [1704.0007, 395.28069999999997], [1704.0007, 451.4482], [1626.272, 451.4482], [1626.272, 395.28069999999997], [1704.0007, 395.28069999999997], [1593.0, 505.00739999999996], [1593.0, 624.0576], [1593.0, 629.0074], [1516.0, 629.0074], [1516.0, 624.057], [1516.0, 562.7801], [1516.0, 501.34759999999994], [1536.0, 501.34759999999994], [1536.0, 505.00739999999996], [1593.0, 505.00739999999996], [1440.4998, 561.0975999999999], [1362.5, 561.0975999999999], [1362.5, 501.34749999999997], [1440.4998, 501.34749999999997], [1440.4998, 561.0975999999999], [1516.0, 562.7801], [1440.4998, 562.7801], [1440.4998, 501.34759999999994], [1516.0, 501.34759999999994], [1516.0, 562.7801], [1516.0, 624.057], [1450.0, 624.057], [1450.0, 562.7801], [1516.0, 562.7801], [1516.0, 624.057], [1362.5, 624.0576], [1155.8579, 624.0576], [1155.8579, 501.2974], [1362.5, 501.34759999999994], [1362.5, 624.0576], [1728.8478, 707.1043], [1728.8478, 808.024], [1678.0007, 808.024], [1678.0007, 707.1043], [1728.8478, 707.1043], [1575.1888, 707.1043], [1575.1888, 808.024], [1372.7661, 808.024], [1372.7667, 707.1043], [1575.1888, 707.1043], [1372.7667, 707.1043], [1372.7661, 808.024], [1032.571, 808.0467], [1032.571, 707.1043], [1372.7667, 707.1043], [1704.0007, 507.55749999999995], [1704.0007, 624.0576], [1593.0, 624.0576], [1593.0, 507.55749999999995], [1599.217, 507.55749999999995], [1648.8293, 507.55749999999995], [1704.0007, 507.55749999999995], [1032.571, 499.5732], [1032.571, 808.0419999999999], [693.0025, 808.024], [693.0025, 499.5732], [1032.571, 499.5732], [693.0025, 499.5732], [693.0025, 808.024], [513.8093, 808.024], [513.8093, 620.151], [517.2525, 620.151], [516.5025, 471.68649999999997], [554.5755, 471.68649999999997], [690.5025, 471.68649999999997], [690.5025, 499.5732], [693.0025, 499.5732], [1064.3579, 81.71730000000002], [1064.3579, 376.91709999999995], [1010.9729, 376.91709999999995], [1008.4729, 376.91709999999995], [1008.4729, 3.0575999999999794], [1064.3579, 3.0575999999999794], [1064.3579, 79.26760000000002], [1064.3579, 81.71730000000002], [1769.9794, 628.213], [1769.9794, 699.213], [1769.9794, 707.1043], [1731.3478, 707.1043], [1706.5007, 707.1043], [1706.5007, 624.0576], [1704.0007, 624.0576], [1704.0007, 507.55749999999995], [1704.0007, 441.95329999999996], [1704.0007, 395.28069999999997], [1704.0007, 337.292], [1704.0007, 283.10429999999997], [1704.0007, 144.3216], [1704.0007, 81.77829999999994], [1706.5007, 81.77829999999994], [1706.5007, 6.007399999999961], [1769.9794, 6.007399999999961], [1769.9794, 68.21299999999997], [1769.9794, 123.09069999999997], [1769.9794, 171.09069999999997], [1769.9794, 219.09069999999997], [1769.9794, 267.09069999999997], [1769.9794, 314.21299999999997], [1769.9794, 382.21299999999997], [1769.9794, 437.09069999999997], [1769.9794, 485.09069999999997], [1769.9794, 533.0907], [1769.9794, 581.0907], [1769.9794, 628.213], [1769.9794, 707.1043], [1769.9794, 754.0907], [1769.9794, 808.024], [1728.8478, 808.024], [1728.8478, 707.1043], [1769.9794, 707.1043], [516.5025, 471.68649999999997], [517.2525, 620.151], [513.8093, 620.151], [302.0, 620.151], [302.0, 538.0576], [302.0, 538.0074], [311.0, 538.0074], [311.0, 533.0576], [405.32, 533.0576], [405.32, 428.79179999999997], [405.32, 316.52779999999996], [516.373, 316.52779999999996], [516.373, 376.91709999999995], [554.5755, 376.91709999999995], [554.5755, 471.68649999999997], [516.5025, 471.68649999999997], [1010.9729, 376.91709999999995], [1010.9729, 499.5732], [690.5025, 499.5732], [690.5025, 471.68649999999997], [554.5755, 471.68649999999997], [554.5755, 376.91709999999995], [1008.4729, 376.91709999999995], [1010.9729, 376.91709999999995], [1133.8579, 498.84759999999994], [1133.8579, 626.5074], [1032.571, 626.5074], [1032.571, 499.5732], [1010.9729, 499.5732], [1010.9729, 376.91709999999995], [1064.3579, 376.91709999999995], [1064.3579, 81.71730000000002], [1064.3579, 79.26760000000002], [1133.8579, 79.26760000000002], [1133.8579, 162.26760000000002], [1133.8579, 280.0575], [1210.8579, 280.0575], [1210.8579, 330.5576], [1210.8579, 376.86679999999996], [1133.8579, 376.86679999999996], [1133.8579, 498.84759999999994], [1706.5007, 6.007399999999961], [1706.5007, 81.77829999999994], [1620.0003, 81.77829999999994], [1533.5, 81.77829999999994], [1360.5, 81.76760000000002], [1155.8579, 81.76760000000002], [1155.8579, 76.71730000000002], [1133.8579, 76.71730000000002], [1133.8579, 79.24249999999995], [1133.8579, 79.26760000000002], [1064.3579, 79.26760000000002], [1064.3579, 3.0575999999999794], [1118.0, 3.0575999999999794], [1118.0, 6.007399999999961], [1206.0, 6.007399999999961], [1206.0, 3.0575999999999794], [1396.5, 3.0575999999999794], [1396.5, 6.007399999999961], [1488.0, 6.007399999999961], [1488.0, 3.0575999999999794], [1689.0, 3.0575999999999794], [1689.0, 6.007399999999961], [1706.5007, 6.007399999999961], [1706.5007, 624.0576], [1706.5007, 707.1043], [1678.0007, 707.1043], [1678.0007, 704.554], [1575.1888, 704.554], [1575.1888, 707.1043], [1372.7667, 707.1043], [1032.571, 707.1043], [1032.571, 626.5074], [1133.8579, 626.5074], [1133.8579, 629.0074], [1155.8579, 629.0074], [1155.8579, 624.0576], [1362.5, 624.0576], [1439.25, 624.057], [1450.0, 624.057], [1516.0, 624.057], [1516.0, 629.0074], [1593.0, 629.0074], [1593.0, 624.0576], [1704.0007, 624.0576], [1706.5007, 624.0576], [1678.0007, 704.554], [1678.0007, 808.024], [1575.1888, 808.024], [1575.1888, 704.554], [1678.0007, 704.554], [1704.0007, 283.10429999999997], [1704.0007, 339.157], [1657.0272, 339.157], [1657.0272, 283.10429999999997], [1704.0007, 283.10429999999997], [1572.835, 339.157], [1572.835, 395.28069999999997], [1536.0, 395.28069999999997], [1536.0, 339.157], [1572.835, 339.157], [1704.0007, 451.4482], [1704.0007, 507.55749999999995], [1648.8293, 507.55749999999995], [1648.8293, 451.4482], [1704.0007, 451.4482], [1536.0, 395.28069999999997], [1569.1699, 395.28069999999997], [1569.1699, 451.4482], [1536.0, 451.4482], [1536.0, 395.28069999999997], [1362.5, 561.0975999999999], [1440.4998, 561.0975999999999], [1440.4998, 562.7801], [1450.0, 562.7801], [1450.0, 624.057], [1439.25, 624.057], [1362.5, 624.0576], [1362.5, 561.0975999999999], [2873.0, 240.00739999999996], [2873.0, 329.00739999999996], [2875.9999, 329.00739999999996], [2875.9999, 527.0576], [2873.0, 527.0576], [2873.0, 618.5576], [2876.0, 618.5074], [2876.0, 729.1043], [2837.6066, 729.1043], [2758.6869, 808.024], [2611.2671, 808.024], [2607.2671, 808.024], [2024.3638, 808.024], [1769.9794, 808.024], [1769.9794, 754.0907], [1769.9794, 707.1043], [1769.9794, 699.213], [1769.9794, 628.213], [1769.9794, 581.0907], [1769.9794, 533.0907], [1769.9794, 485.09069999999997], [1769.9794, 437.09069999999997], [1769.9794, 382.21299999999997], [1769.9794, 314.21299999999997], [1769.9794, 267.09069999999997], [1769.9794, 219.09069999999997], [1769.9794, 171.09069999999997], [1769.9794, 123.09069999999997], [1769.9794, 68.21299999999997], [1769.9794, 6.007399999999961], [1780.5, 6.007399999999961], [1780.5, 3.0575999999999794], [1967.0, 3.0575999999999794], [1967.0, 6.007399999999961], [2064.0, 6.007399999999961], [2064.0, 3.0575999999999794], [2264.625, 3.0575999999999794], [2264.6268, 6.030399999999986], [2354.375, 6.0575999999999794], [2354.375, 3.0575999999999794], [2551.0, 3.0575999999999794], [2551.0, 6.007399999999961], [2640.75, 6.007399999999961], [2640.75, 3.0575999999999794], [2756.0, 3.0575999999999794], [2756.0, 41.35050000000001], [2837.3135, 122.66779999999994], [2876.0, 122.71799999999996], [2876.0, 240.00739999999996], [2873.0, 240.00739999999996]];
+            const buildingPrefix = "US-PAO-1129-1";
+
+            function updateSavedCount() {
+                const saved = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+                document.getElementById('saved-count').textContent = 'Manual Saves: ' + Object.keys(saved).length;
+            }
+
+            function saveAlignment() {
+                const tx = document.getElementById('adj-x').value;
+                const ty = document.getElementById('adj-y').value;
+                const s = document.getElementById('adj-s').value;
+                const sx = document.getElementById('adj-sx').value;
+                const sy = document.getElementById('adj-sy').value;
+                const r = document.getElementById('adj-r').value;
+
+                const alignmentData = {
+                    floor_name: buildingPrefix,
+                    translate_x: parseFloat(tx),
+                    translate_y: parseFloat(ty),
+                    scale_aspect: parseFloat(s),
+                    scale_x: parseFloat(sx),
+                    scale_y: parseFloat(sy),
+                    rotate: parseFloat(r)
+                };
+
+                let saved = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+                saved[buildingPrefix] = alignmentData;
+                localStorage.setItem('saved_floor_alignments', JSON.stringify(saved));
+                
+                updateSavedCount();
+                
+                const btn = document.getElementById('btn-save');
+                const oldText = btn.textContent;
+                btn.textContent = "✅ Saved!";
+                setTimeout(() => { btn.textContent = oldText; }, 1500);
+            }
+
+            function downloadXLSX(mode) {
+                if (typeof XLSX === 'undefined') {
+                    alert("SheetJS library failed to load. Please check your internet connection.");
+                    return;
+                }
+                
+                let finalData = {};
+                const savedManual = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+                
+                if (mode === 'all') {
+                    if (typeof ALL_ALIGNMENTS !== 'undefined') {
+                        finalData = JSON.parse(JSON.stringify(ALL_ALIGNMENTS));
+                    } else {
+                        alert("Warning: Base auto-alignments file not found. Exporting only manual alignments.");
+                    }
+                    
+                    for (const key in savedManual) {
+                        finalData[key] = savedManual[key];
+                    }
+                } else {
+                    finalData = savedManual;
+                }
+
+                const rows = Object.values(finalData);
+                
+                if (rows.length === 0) {
+                    alert("No saved alignments to download yet!");
+                    return;
+                }
+
+                const worksheet = XLSX.utils.json_to_sheet(rows, { 
+                    header: ["floor_name", "translate_x", "translate_y", "scale_aspect", "scale_x", "scale_y", "rotate"] 
+                });
+                
+                const workbook = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
+                
+                const filename = mode === 'all' ? "all_alignments.xlsx" : "manual_alignments.xlsx";
+                XLSX.writeFile(workbook, filename);
+            }
+
+            document.addEventListener("DOMContentLoaded", updateSavedCount);
+
+            let lastS = 1.0, lastSx = 0.2862, lastSy = 0.2809, lastR = 0.0;
+            let autoAdjusting = false;
+
+            function getTransformMetrics(s, sx, sy, r, tx, ty) {
+                const totalSx = s * sx;
+                const totalSy = s * sy;
+                
+                const rad = r * Math.PI / 180;
+                const cosR = Math.cos(rad);
+                const sinR = Math.sin(rad);
+
+                let rotMinX = Infinity, rotMaxX = -Infinity;
+                let rotMinY = Infinity, rotMaxY = -Infinity;
+
+                for (let i = 0; i < allFsPts.length; i++) {
+                    let px = allFsPts[i][0];
+                    let py = allFsPts[i][1];
+                    let nx = fsCx + (px - fsCx) * cosR - (py - fsCy) * sinR;
+                    let ny = fsCy + (px - fsCx) * sinR + (py - fsCy) * cosR;
+                    if (nx < rotMinX) rotMinX = nx;
+                    if (nx > rotMaxX) rotMaxX = nx;
+                    if (ny < rotMinY) rotMinY = ny;
+                    if (ny > rotMaxY) rotMaxY = ny;
+                }
+
+                const anchorX = rotMinX; 
+                const anchorY = rotMaxY; 
+                
+                const scaledCx = anchorX + (fsCx - anchorX) * totalSx;
+                const scaledCy = anchorY + (fsCy - anchorY) * totalSy;
+
+                let anc_vis_x = anchorX + tx;
+                let anc_vis_y = anchorY - ty;
+
+                let c_vis_x = scaledCx + tx;
+                let c_vis_y = scaledCy - ty;
+
+                return { anc_vis_x, anc_vis_y, c_vis_x, c_vis_y, anchorX, anchorY };
+            }
+
+            function updateTransform(event) {
+                if (autoAdjusting) return;
+
+                const s = parseFloat(document.getElementById('adj-s').value) || 1;
+                const sx = parseFloat(document.getElementById('adj-sx').value) || 1;
+                const sy = parseFloat(document.getElementById('adj-sy').value) || 1;
+                const r = parseFloat(document.getElementById('adj-r').value) || 0;
+                let inputTx = parseFloat(document.getElementById('adj-x').value) || 0;
+                let inputTy = parseFloat(document.getElementById('adj-y').value) || 0;
+
+                let tx = inputTx;
+                let ty = inputTy;
+
+                if (event && event.target) {
+                    const elId = event.target.id;
+                    const oldMetrics = getTransformMetrics(lastS, lastSx, lastSy, lastR, tx, ty);
+                    const newMetrics = getTransformMetrics(s, sx, sy, r, tx, ty);
+
+                    let deltaTx = 0;
+                    let deltaTy = 0;
+
+                    if (elId === 'adj-s' || elId === 'adj-sx' || elId === 'adj-sy') {
+                        deltaTx = oldMetrics.anc_vis_x - newMetrics.anc_vis_x;
+                        deltaTy = -(oldMetrics.anc_vis_y - newMetrics.anc_vis_y);
+                    } else if (elId === 'adj-r') {
+                        deltaTx = oldMetrics.c_vis_x - newMetrics.c_vis_x;
+                        deltaTy = -(oldMetrics.c_vis_y - newMetrics.c_vis_y);
+                    }
+
+                    if (Math.abs(deltaTx) > 0.001 || Math.abs(deltaTy) > 0.001) {
+                        tx += deltaTx;
+                        ty += deltaTy;
+                        
+                        inputTx = tx;
+                        inputTy = ty;
+
+                        autoAdjusting = true;
+                        document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
+                        document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
+                        autoAdjusting = false;
+                    }
+                }
+
+                lastS = s;
+                lastSx = sx;
+                lastSy = sy;
+                lastR = r;
+
+                const totalSx = s * sx;
+                const totalSy = s * sy;
+                
+                const metrics = getTransformMetrics(s, sx, sy, r, tx, ty);
+
+                const tTranslate = `translate(${tx}, ${-ty})`;
+                const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
+                const tRotate = `rotate(${r}, ${fsCx}, ${fsCy})`;
+
+                document.getElementById('fs-layer').setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
+                
+                const dotSw = document.getElementById('anchor-dot-sw');
+                if (dotSw) {
+                    dotSw.setAttribute('cx', metrics.anc_vis_x);
+                    dotSw.setAttribute('cy', metrics.anc_vis_y);
+                }
+                const dotCenter = document.getElementById('anchor-dot-center');
+                if (dotCenter) {
+                    dotCenter.setAttribute('cx', metrics.c_vis_x);
+                    dotCenter.setAttribute('cy', metrics.c_vis_y);
+                }
+                
+                if (totalSx !== 0 && totalSy !== 0) {
+                    const invSx = 1 / totalSx;
+                    const invSy = 1 / totalSy;
+                    const texts = document.querySelectorAll('#fs-layer text');
+                    texts.forEach(t => {
+                        const cx = parseFloat(t.getAttribute('data-cx'));
+                        const cy = parseFloat(t.getAttribute('data-cy'));
+                        t.setAttribute('transform', `translate(${cx}, ${cy}) rotate(${-r}) scale(${invSx}, ${invSy}) translate(${-cx}, ${-cy})`);
+                    });
+                }
+            }
+
+            function resetAlignment() {
+                autoAdjusting = true;
+                document.getElementById('adj-x').value = -18.0;
+                document.getElementById('adj-y').value = 581.953;
+                document.getElementById('adj-s').value = 1.0;
+                document.getElementById('adj-sx').value = 0.2862;
+                document.getElementById('adj-sy').value = 0.2809;
+                document.getElementById('adj-r').value = 0.0;
+                autoAdjusting = false;
+                
+                lastS = 1.0; lastSx = 0.2862; lastSy = 0.2809; lastR = 0.0;
+                updateTransform();
+            }
+
+            ['adj-x', 'adj-y', 'adj-s', 'adj-sx', 'adj-sy', 'adj-r'].forEach(id => {
+                document.getElementById(id).addEventListener('input', updateTransform);
+            });
+            
+            updateTransform();
+
+            function getShoelaceArea(ring) {
+                let area = 0;
+                for (let i = 0, n = ring.length; i < n - 1; i++) {
+                    area += ring[i][0] * ring[i+1][1] - ring[i+1][0] * ring[i][1];
+                }
+                return Math.abs(area / 2);
+            }
+
+            function getPolygonArea(poly) {
+                let totalArea = 0;
+                for (let j = 0; j < poly.length; j++) {
+                    let ringArea = getShoelaceArea(poly[j]);
+                    if (j === 0) totalArea += ringArea;
+                    else totalArea -= ringArea;
+                }
+                return totalArea;
+            }
+
+            function getMultipolygonArea(multipoly) {
+                let totalArea = 0;
+                for (let i = 0; i < multipoly.length; i++) {
+                    totalArea += getPolygonArea(multipoly[i]);
+                }
+                return totalArea;
+            }
+
+            function getBBox(ring) {
+                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                for (let i = 0; i < ring.length; i++) {
+                    if (ring[i][0] < minX) minX = ring[i][0];
+                    if (ring[i][1] < minY) minY = ring[i][1];
+                    if (ring[i][0] > maxX) maxX = ring[i][0];
+                    if (ring[i][1] > maxY) maxY = ring[i][1];
+                }
+                return { minX, minY, maxX, maxY };
+            }
+
+            function bboxesIntersect(b1, b2) {
+                return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
+            }
+
+            function preparePolygon(pts) {
+                const ring = [...pts];
+                if (ring.length > 0) {
+                    const first = ring[0];
+                    const last = ring[ring.length - 1];
+                    if (Math.abs(first[0] - last[0]) > 1e-9 || Math.abs(first[1] - last[1]) > 1e-9) {
+                        ring.push([first[0], first[1]]);
+                    }
+                }
+                return [ring];
+            }
+
+            function parsePoints(pointsStr) {
+                return pointsStr.trim().split(/\s+/).map(p => {
+                    let coords = p.split(',');
+                    return [parseFloat(coords[0]), parseFloat(coords[1])];
+                });
+            }
+
+            function regenerateMappings() {
+                if (typeof polygonClipping === 'undefined') {
+                    alert("The polygon-clipping geometry library failed to load from CDN. Check your internet connection.");
+                    return;
+                }
+
+                const btn = document.getElementById('btn-regen');
+                const oldText = btn.textContent;
+                btn.textContent = "⏳ Calculating Overlaps...";
+                btn.disabled = true;
+
+                setTimeout(() => {
+                    try {
+                        const fsPolys = document.querySelectorAll('.fs-poly');
+                        const bmsPolys = document.querySelectorAll('.bms-poly');
+
+                        const svgNode = document.getElementById('map-svg');
+                        const fsLayer = document.getElementById('fs-layer');
+                        
+                        let ctm = svgNode.createSVGMatrix();
+                        if (fsLayer.transform.baseVal.numberOfItems > 0) {
+                            const consolidated = fsLayer.transform.baseVal.consolidate();
+                            if (consolidated) ctm = consolidated.matrix;
+                        }
+
+                        const bmsData = Array.from(bmsPolys).map(el => {
+                            let pts = parsePoints(el.getAttribute('points'));
+                            let poly = preparePolygon(pts);
+                            return {
+                                id: el.id.replace('bms-poly-', ''),
+                                poly: poly,
+                                area: getPolygonArea(poly),
+                                bbox: getBBox(poly[0])
+                            };
+                        });
+
+                        const mapping = {};
+
+                        fsPolys.forEach(el => {
+                            let fsIdFull = el.id.replace('fs-poly-', '');
+                            let originalPts = el.getAttribute('points');
+                            
+                            let coords = parsePoints(originalPts);
+                            let transformedPts = coords.map(pt => {
+                                let svgPt = svgNode.createSVGPoint();
+                                svgPt.x = pt[0];
+                                svgPt.y = pt[1];
+                                let tPt = svgPt.matrixTransform(ctm);
+                                return [tPt.x, tPt.y];
+                            });
+
+                            let poly = preparePolygon(transformedPts);
+
+                            let fsArea = getPolygonArea(poly);
+                            if (fsArea < 0.1) return;
+                            
+                            let fsBBox = getBBox(poly[0]);
+                            let mappedBmsZones = [];
+
+                            bmsData.forEach(bms => {
+                                if (bms.area < 0.1) return;
+                                
+                                if (!bboxesIntersect(fsBBox, bms.bbox)) return;
+
+                                try {
+                                    let isect = polygonClipping.intersection([poly], [bms.poly]);
+                                    let overlapArea = getMultipolygonArea(isect);
+
+                                    if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {
+                                        mappedBmsZones.push(bms.id);
+                                    }
+                                } catch (e) {
+                                    console.warn("Polygon Geometry Intersection failed for", fsIdFull, bms.id, e);
+                                }
+                            });
+
+                            if (mappedBmsZones.length > 0) {
+                                mapping[fsIdFull] = mappedBmsZones;
+                            } else {
+                                mapping[fsIdFull] = ["Not Served"];
+                            }
+                        });
+
+                        updateTableUI(mapping);
+                        alert("Mappings regenerated successfully according to your new alignment layout!");
+                    } catch (err) {
+                        console.error(err);
+                        alert("An error occurred during regeneration. Check the developer console.");
+                    } finally {
+                        btn.textContent = oldText;
+                        btn.disabled = false;
+                    }
+                }, 50);
+            }
+
+            function updateTableUI(mapping) {
+                const tbody = document.querySelector('.data-table tbody');
+                tbody.innerHTML = '';
+
+                const fsIds = Object.keys(mapping).sort();
+                if (fsIds.length === 0) {
+                     tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; padding: 25px;">No mappings could be established for this alignment.</td></tr>';
+                     switchView('table');
+                     return;
+                }
+
+                fsIds.forEach(fsId => {
+                    let shortFsId = fsId;
+                    if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
+                        shortFsId = fsId.substring(buildingPrefix.length + 1);
+                    }
+
+                    let tr = document.createElement('tr');
+
+                    let td1 = document.createElement('td');
+                    let a1 = document.createElement('a');
+                    a1.href = "javascript:void(0)";
+                    a1.onclick = () => highlightFeature('fs-poly', fsId);
+                    a1.textContent = shortFsId;
+                    td1.appendChild(a1);
+
+                    let td2 = document.createElement('td');
+                    if (mapping[fsId].length === 1 && mapping[fsId][0] === "Not Served") {
+                        td2.textContent = "Not Served";
+                    } else {
+                        let bmsLinks = mapping[fsId].map(bmsId => {
+                            return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${bmsId}')">${bmsId}</a>`;
+                        });
+                        td2.innerHTML = bmsLinks.join(', ');
+                    }
+
+                    tr.appendChild(td1);
+                    tr.appendChild(td2);
+                    tbody.appendChild(tr);
+                });
+                
+                switchView('table');
+                
+                const tableBtn = document.getElementById('btn-table');
+                tableBtn.style.transition = 'background 0.3s';
+                tableBtn.style.backgroundColor = '#28a745'; 
+                setTimeout(() => { tableBtn.style.backgroundColor = ''; }, 600);
+            }
+
+            function closePopup() {
+                document.getElementById('popup').style.display = 'none';
+                document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+            }
+
+            function switchView(view) {
+                closePopup();
+                if (view === 'map') {
+                    document.getElementById('main-content').style.display = 'flex';
+                    document.getElementById('table-container').style.display = 'none';
+                    document.getElementById('btn-map').classList.add('active');
+                    document.getElementById('btn-table').classList.remove('active');
+                } else {
+                    document.getElementById('main-content').style.display = 'none';
+                    document.getElementById('table-container').style.display = 'block';
+                    document.getElementById('btn-map').classList.remove('active');
+                    document.getElementById('btn-table').classList.add('active');
+                }
+            }
+
+            const svg = d3.select("#map-svg");
+            const zoomGroup = d3.select("#zoom-group");
+            const popup = document.getElementById('popup');
+            
+            const zoom = d3.zoom()
+                .scaleExtent([0.1, 30])
+                .on("start", () => { d3.select("#svg-container").classed("is-panning", true); })
+                .on("zoom", (event) => { zoomGroup.attr("transform", event.transform); })
+                .on("end", () => { d3.select("#svg-container").classed("is-panning", false); });
+            svg.call(zoom);
+
+            function resetZoom() {
+                svg.transition().duration(750).call(zoom.transform, d3.zoomIdentity);
+                closePopup();
+            }
+
+            document.getElementById('toggle-bms').addEventListener('change', function() {
+                document.getElementById('bms-layer').style.display = this.checked ? 'inline' : 'none';
+                closePopup();
+            });
+            document.getElementById('toggle-fs').addEventListener('change', function() {
+                document.getElementById('fs-layer').style.display = this.checked ? 'inline' : 'none';
+                closePopup();
+            });
+
+            function renderPopupHTML(info) {
+                let content = `<h3 style="margin-top: 0; color: ${info.Layer === 'BMS HVAC' ? 'blue' : 'red'}">${info.Layer} Detail</h3>`;
+                content += '<table>';
+                for (const [key, val] of Object.entries(info)) {
+                    if (key !== 'Layer' && !key.startsWith('_')) {
+                        content += `<tr><td>${key}</td><td>${val}</td></tr>`;
+                    }
+                }
+                content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+                return content;
+            }
+
+            function positionPopup(targetElement, event = null) {
+                const popupRect = popup.getBoundingClientRect();
+                let left, top;
+
+                if (event) {
+                    left = event.clientX + 15;
+                    top = event.clientY + 15;
+                } else {
+                    const targetRect = targetElement.getBoundingClientRect();
+                    left = targetRect.right + 15;
+                    top = targetRect.top + (targetRect.height / 2) - (popupRect.height / 2);
+                }
+
+                if (left + popupRect.width > window.innerWidth) left = window.innerWidth - popupRect.width - 25;
+                if (left < 335) left = 335; 
+                if (top + popupRect.height > window.innerHeight) top = window.innerHeight - popupRect.height - 25;
+                if (top < 65) top = 65; 
+
+                popup.style.left = left + 'px';
+                popup.style.top = top + 'px';
+            }
+
+            function highlightFeature(polyClass, featureId) {
+                switchView('map');
+                
+                if (polyClass === 'fs-poly' && !document.getElementById('toggle-fs').checked) {
+                    document.getElementById('toggle-fs').click();
+                }
+                if (polyClass === 'bms-poly' && !document.getElementById('toggle-bms').checked) {
+                    document.getElementById('toggle-bms').click();
+                }
+
+                const targetId = polyClass + "-" + featureId;
+                const target = document.getElementById(targetId);
+                
+                if (!target) return;
+
+                closePopup();
+                target.classList.add('is-selected');
+
+                const gNode = target.parentNode;
+                gNode.parentNode.appendChild(gNode);
+
+                if (polyClass === 'bms-poly') {
+                    const layer = document.getElementById('bms-layer');
+                    layer.parentNode.appendChild(layer);
+                } else {
+                    const layer = document.getElementById('fs-layer');
+                    layer.parentNode.appendChild(layer);
+                }
+
+                const info = JSON.parse(target.getAttribute('data-info'));
+                
+                const svgNode = document.getElementById('map-svg');
+                const viewBox = svgNode.viewBox.baseVal;
+                
+                const bbox = target.getBBox();
+                let cx = bbox.x + bbox.width / 2;
+                let cy = bbox.y + bbox.height / 2;
+                
+                if (polyClass === 'fs-poly') {
+                    const fsLayer = document.getElementById('fs-layer');
+                    let ctm = svgNode.createSVGMatrix();
+                    if (fsLayer.transform.baseVal.numberOfItems > 0) {
+                        const consolidated = fsLayer.transform.baseVal.consolidate();
+                        if (consolidated) ctm = consolidated.matrix;
+                    }
+                    
+                    let svgPt = svgNode.createSVGPoint();
+                    svgPt.x = cx;
+                    svgPt.y = cy;
+                    let tPt = svgPt.matrixTransform(ctm);
+                    cx = tPt.x;
+                    cy = tPt.y;
+                }
+                
+                const scaleX = viewBox.width / bbox.width;
+                const scaleY = viewBox.height / bbox.height;
+                let targetScale = Math.min(scaleX, scaleY) * 0.8; 
+                targetScale = Math.min(Math.max(targetScale, 1.5), 15);
+                
+                const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
+                const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
+                
+                d3.select("#map-svg").transition().duration(850).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale))
+                    .on("end", () => {
+                        popup.innerHTML = renderPopupHTML(info);
+                        popup.style.display = 'block';
+                        positionPopup(target);
+                    });
+            }
+
+            d3.select("#svg-container").on("click", (event) => {
+                if (event.defaultPrevented) return;
+                closePopup(); 
+
+                const elements = document.elementsFromPoint(event.clientX, event.clientY);
+                let target = null;
+
+                if (event.ctrlKey) {
+                    target = elements.find(el => el.classList.contains('bms-poly'));
+                } else if (event.altKey) {
+                    target = elements.find(el => el.classList.contains('fs-poly'));
+                } else {
+                    target = elements.find(el => el.classList.contains('fs-poly') || el.classList.contains('bms-poly'));
+                }
+
+                if (target) {
+                    target.classList.add('is-selected');
+
+                    const gNode = target.parentNode;
+                    gNode.parentNode.appendChild(gNode);
+
+                    if (target.classList.contains('bms-poly')) {
+                        const bmsLayer = document.getElementById('bms-layer');
+                        bmsLayer.parentNode.appendChild(bmsLayer);
+                    } else if (target.classList.contains('fs-poly')) {
+                        const fsLayer = document.getElementById('fs-layer');
+                        fsLayer.parentNode.appendChild(fsLayer);
+                    }
+
+                    const info = JSON.parse(target.getAttribute('data-info'));
+                    popup.innerHTML = renderPopupHTML(info);
+                    popup.style.display = 'block';
+                    positionPopup(target, event);
+                }
+            });
+        </script>
+    </body>
+    </html>
+    
