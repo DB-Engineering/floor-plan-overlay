@@ -68,7 +68,7 @@ python pull_bms_floorplan.py [--create_floor_name_conversions true/false]
 * `floor_list.xlsx`: A list of successfully extracted SVGs.
 * `bms_name_conversions.xlsx`: A log of how raw BMS floor names were normalized. This file is only generated if `--create_floor_name_conversions` is set to `true` during execution.
 
-### Step 2: Floorscope SVG Extractor
+### Step 2: Floorscope SVG Scraper
 
 Connects to Floorscope, navigates directly to the floors gathered in Step 1, and extracts the raw SVG data.
 
