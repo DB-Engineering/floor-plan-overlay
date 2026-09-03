@@ -1,6 +1,6 @@
 # Floor Plan Scraping and Alignment Pipeline
 
-This project contains an end-to-end Python workflow that extracts SVG floor plans from Building Management Systems (BMS) and Floorscope, mathematically aligns them, maps equipment zones to architectural rooms, and generates an interactive HTML viewer for validation.
+This project contains an end-to-end Python workflow that extracts SVG floor plans from Building Management Systems (BMS) and Floorscope, mathematically aligns them, maps equipment zones to architectural rooms, and generates an interactive HTML viewer for validation. Here is a visual representation of the workflow: ![Pipeline Workflow](./workflow.png)
 
 ## Prerequisites & Installation
 
