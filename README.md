@@ -7,7 +7,14 @@ This project contains an end-to-end Python workflow that extracts SVG floor plan
 * **Python:** 3.8 or higher
 * **Network:** Access to Bay Area ALC BMS servers and Floorscope
 
-**1. Install Python Dependencies**  
+**Clone the Repository**  
+First, clone the project to your local machine and navigate into the directory:
+```bash
+git clone https://github.com/DB-Engineering/floor-plan-overlay.git
+cd floor-plan-overlay
+```
+
+**Install Python Dependencies**  
 Install all required packages using the provided `requirements.txt` file:
 ```bash
 pip install -r requirements.txt
