@@ -3,7 +3,6 @@ from playwright.sync_api import sync_playwright
 import os
 import logging
 import re
-import math
 import pandas as pd
 
 FLOORSCOPE_URL_SUBSTRING = "floorscope"
@@ -44,7 +43,7 @@ def attach_to_floorscope_page(playwright):
 
 
 def extract_and_save_svg(page, original_floor_name, output_dir, target_selector, stats):
-    """Helper function to extract the SVG from the DOM, inject the compass, and save to disk."""
+    """Helper function to extract the SVG from the DOM, clean it, and save to disk."""
     try:
         target_svg = page.locator(target_selector).first
         target_svg.wait_for(state="attached", timeout=15000)
@@ -90,49 +89,10 @@ def extract_and_save_svg(page, original_floor_name, output_dir, target_selector,
             let textNodes = clone.querySelectorAll('foreignObject, text');
             textNodes.forEach(node => node.remove());
 
-            // 3. EXTRACT COMPASS ROTATION
-            let rotationDeg = 0;
-            let compassIcon = document.querySelector('.compass-icon');
-            if (compassIcon) {
-                let transform = compassIcon.style.transform || window.getComputedStyle(compassIcon).transform;
-                let matchRad = transform.match(/rotate\(([-\d.]+)rad\)/);
-                if (matchRad) {
-                    rotationDeg = parseFloat(matchRad[1]) * (180 / Math.PI);
-                } else {
-                    let matchDeg = transform.match(/rotate\(([-\d.]+)deg\)/);
-                    if (matchDeg) {
-                        rotationDeg = parseFloat(matchDeg[1]);
-                    }
-                }
-            }
-
-            // 4. EXTRACT VIEWBOX (for compass placement scaling)
-            let vbX = 0, vbY = 0, vbW = 1000, vbH = 1000;
-            let viewBox = clone.getAttribute('viewBox');
-            if (viewBox) {
-                let pts = viewBox.split(/[ ,]+/).filter(Boolean);
-                if (pts.length === 4) {
-                    vbX = parseFloat(pts[0]);
-                    vbY = parseFloat(pts[1]);
-                    vbW = parseFloat(pts[2]);
-                    vbH = parseFloat(pts[3]);
-                }
-            } else {
-                let w = clone.getAttribute('width');
-                let h = clone.getAttribute('height');
-                if (w) vbW = parseFloat(w);
-                if (h) vbH = parseFloat(h);
-            }
-
-            // 5. Serialize to XML
+            // 3. Serialize to XML
             let serializer = new XMLSerializer();
             return {
-                svg: serializer.serializeToString(clone),
-                rotation: rotationDeg,
-                vbX: vbX,
-                vbY: vbY,
-                vbW: vbW,
-                vbH: vbH
+                svg: serializer.serializeToString(clone)
             };
         }''')
         
@@ -143,37 +103,6 @@ def extract_and_save_svg(page, original_floor_name, output_dir, target_selector,
         svg_content = re.sub(r'\s_ng[a-zA-Z0-9\-]+(?:="[^"]*")?', '', svg_content)
         svg_content = re.sub(r'<!---->', '', svg_content)
 
-        # --- INJECT COMPASS INDICATOR INTO SVG ---
-        vb_x = svg_data['vbX']
-        vb_y = svg_data['vbY']
-        vb_w = svg_data['vbW']
-        rotation = svg_data['rotation']
-        
-        # Scale compass dynamically based on viewBox size (assumes ~1000 is baseline)
-        compass_scale = vb_w / 1000.0 if vb_w > 0 else 1.0
-        
-        # Position compass at the top right corner with padding
-        cx = vb_x + vb_w - (60 * compass_scale)
-        cy = vb_y + (60 * compass_scale)
-        
-        compass_svg = f'''
-<!-- Compass Indicator -->
-<g class="floorscope-compass" transform="translate({cx}, {cy}) scale({compass_scale})">
-    <circle cx="0" cy="0" r="40" fill="#ffffff" stroke="#6c757d" stroke-width="2"/>
-    <g transform="rotate({rotation})">
-        <!-- North/South Needles -->
-        <polygon points="-8,0 0,-25 8,0" fill="#d32f2f"/>
-        <polygon points="-8,0 0,25 8,0" fill="#9e9e9e"/>
-        <circle cx="0" cy="0" r="3" fill="#333333"/>
-        <!-- 'N' Label, counter-rotated so it always stays upright -->
-        <text x="0" y="-33" font-size="14" font-family="sans-serif" font-weight="bold" fill="#343a40" text-anchor="middle" dominant-baseline="middle" transform="rotate({-rotation}, 0, -33)">N</text>
-    </g>
-</g>
-</svg>'''
-
-        # Replace the closing SVG tag with the compass markup + the closing tag
-        svg_content = re.sub(r'</svg>\s*$', compass_svg, svg_content, flags=re.IGNORECASE)
-
         # Save directly as an SVG file using the cleaned floor name
         safe_floor_name = original_floor_name.replace("/", "-").replace(" ", "_")
         
@@ -181,7 +110,6 @@ def extract_and_save_svg(page, original_floor_name, output_dir, target_selector,
         safe_floor_name = re.sub(r'^bms_', '', safe_floor_name)
         safe_floor_name = re.sub(r'\.svg$', '', safe_floor_name, flags=re.IGNORECASE)
         
-        # REMOVED the "floorscope_" prefix here
         file_name = f"{safe_floor_name}.svg"
         file_path = os.path.join(output_dir, file_name)
         
