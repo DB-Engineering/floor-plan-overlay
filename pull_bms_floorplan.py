@@ -394,7 +394,7 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                                 prev_entry["collided"] = True
                                 old_filepath = prev_entry["filepath"]
                                 new_prev_clean = prev_entry["clean_raw"]
-                                new_prev_filepath = os.path.join(output_dir, f"bms_{safe_building}-{new_prev_clean}.svg")
+                                new_prev_filepath = os.path.join(output_dir, f"{safe_building}-{new_prev_clean}.svg")
                                 
                                 if os.path.exists(old_filepath):
                                     os.rename(old_filepath, new_prev_filepath)
@@ -407,10 +407,11 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                                         conv["bms_full_floor_name"] = f"{safe_building}-{prev_entry['original_raw']}"
                                         
                                         # If the previous file was a valid SVG (not a roof), update it in the SVG tracking list
-                                        old_full_name = f"{safe_building}-{prev_entry['clean_raw']}"
-                                        if proposed_full in svg_generated_floors:
-                                            svg_generated_floors.remove(proposed_full)
-                                            svg_generated_floors.add(old_full_name)
+                                        proposed_filename = f"{safe_building}-{safe_floor}.svg"
+                                        old_filename = f"{safe_building}-{prev_entry['clean_raw']}.svg"
+                                        if proposed_filename in svg_generated_floors:
+                                            svg_generated_floors.remove(proposed_filename)
+                                            svg_generated_floors.add(old_filename)
                                         break
                                         
                             # Current item inherits collision reverted names
@@ -425,7 +426,7 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                         final_file_floor = safe_floor
                         final_full_name = proposed_full
                         
-                        file_path = os.path.join(output_dir, f"bms_{safe_building}-{final_file_floor}.svg")
+                        file_path = os.path.join(output_dir, f"{safe_building}-{final_file_floor}.svg")
                         building_floor_tracker[proposed_full] = {
                             "building_code": building_code,
                             "original_raw": floor_name_raw,
@@ -434,7 +435,7 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                             "collided": False
                         }
                     
-                    file_path = os.path.join(output_dir, f"bms_{safe_building}-{final_file_floor}.svg")
+                    file_path = os.path.join(output_dir, f"{safe_building}-{final_file_floor}.svg")
                     
                     # Log building name, original raw floor name, converted int, and final full name
                     conversions_list.append({
@@ -455,8 +456,8 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                         print(f" -> Pure Vector SVG Map saved: {file_path}")
                         stats["successful_extractions"] += 1
                         
-                        # Only track floors that actually get an SVG file exported
-                        svg_generated_floors.add(final_full_name)
+                        # Store the EXACT file name outputted to disk into the final set
+                        svg_generated_floors.add(os.path.basename(file_path))
 
             except Exception as e:
                 print(f" -> Error during interaction/extraction for Area {path_str}: {str(e)}")

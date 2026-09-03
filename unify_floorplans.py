@@ -137,7 +137,7 @@ def load_manual_alignments(file_path):
 
 def load_manual_mappings(file_path):
     if not file_path or not os.path.exists(file_path):
-        return None
+        return {}
         
     mappings = {}
     try:
@@ -145,36 +145,41 @@ def load_manual_mappings(file_path):
         ws = wb.active
         headers = [str(cell.value).strip().lower() if cell.value else "" for cell in ws[1]]
         
+        if 'floor_name' not in headers or 'execute_mapping' not in headers:
+            print(f"⚠️ Warning: 'floor_name' or 'execute_mapping' missing in {file_path}")
+            return mappings
+            
+        fn_idx = headers.index('floor_name')
+        fs_idx = headers.index('floorscope_mapping') if 'floorscope_mapping' in headers else -1
+        ex_idx = headers.index('execute_mapping')
+        
         for row in ws.iter_rows(min_row=2, values_only=True):
-            if not row or not row[0]: continue
-            row_data = [str(cell).strip() if cell is not None else "" for cell in row]
-            data = dict(zip(headers, row_data))
+            floor_name = str(row[fn_idx]).strip() if row[fn_idx] is not None else ""
+            fs_map = str(row[fs_idx]).strip() if fs_idx != -1 and row[fs_idx] is not None else ""
+            execute_flag = str(row[ex_idx]).strip().upper() if row[ex_idx] is not None else ""
             
-            bms_name = data.get('bms_full_floor_name', '')
-            # Bulletproof stripping in case users paste full filenames
-            if bms_name.lower().startswith('bms_'): bms_name = bms_name[4:]
-            if bms_name.lower().endswith('.svg'): bms_name = bms_name[:-4]
-            
-            manual_map = data.get('manual_mapping', '')
-            if manual_map and manual_map != '-':
-                if manual_map.lower().startswith('floorscope_'): manual_map = manual_map[11:]
-                if manual_map.lower().endswith('.svg'): manual_map = manual_map[:-4]
-                target = manual_map
-            else:
-                target = None
+            if floor_name:
+                # Clean up BMS identifier in case the user left 'bms_' or '.svg' in the Excel sheet
+                bms_ident = floor_name
+                if bms_ident.lower().startswith('bms_'): bms_ident = bms_ident[4:]
+                if bms_ident.lower().endswith('.svg'): bms_ident = bms_ident[:-4]
                 
-            match_flag = data.get('floorscope_match', '').upper()
-            
-            if bms_name:
-                mappings[bms_name] = {
-                    'target': target,
-                    'is_match': match_flag == 'YES'
+                # Treat "-" as no explicit mapping (fallback to name-matching)
+                if fs_map == '-':
+                    fs_map = ""
+                elif fs_map:
+                    # Bulletproof string cleaning for the target as well
+                    if fs_map.lower().startswith('floorscope_'): fs_map = fs_map[11:]
+                    if fs_map.lower().endswith('.svg'): fs_map = fs_map[:-4]
+                    
+                mappings[bms_ident] = {
+                    'fs_map': fs_map,
+                    'execute': execute_flag
                 }
                 
         print(f"📥 Loaded {len(mappings)} manual file mappings from {file_path}")
     except Exception as e:
         print(f"⚠️ Could not load manual file mappings from {file_path}: {e}")
-        return None
         
     return mappings
 
@@ -1540,34 +1545,31 @@ def generate_interactive_html(fs_svg, bms_svg, output_filename="interactive_map.
     fs_rooms = extract_fs_rooms(fs_svg)
     bms_rooms = extract_bms_rooms(bms_svg)
     
-    bms_rooms = close_bms_gaps(bms_rooms, gap_threshold)
+    # ⚡ OPTIMIZATION: Only close BMS gaps if we are going to run the auto-alignment raycasting.
+    # Gap closing is computationally heavy and unnecessary for manual overrides.
+    if manual_transform:
+        print(f"    ⚡ Manual alignment detected for {identifier}. Skipping BMS gap closure.")
+    else:
+        bms_rooms = close_bms_gaps(bms_rooms, gap_threshold)
     
+    # align_floor_plans already has logic to skip its heavy processing if manual_transform is provided
     aligned_polys, bms_bounds, fs_mirrored, man_trans, best_rot = align_floor_plans(fs_rooms, bms_rooms, debug_dir, identifier, manual_transform)
     
     export_mapping, transform_data = build_and_save_html(aligned_polys, bms_bounds, fs_rooms, bms_rooms, fs_mirrored, output_filename, identifier, man_trans, best_rot)
     
-    if not debug_dir:
-        pass
-    
     return export_mapping, transform_data
 
-def generate_xlsx_report(all_floor_mappings, unmapped_fs, unmapped_bms, output_xlsx_path):
+def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
     wb = openpyxl.Workbook()
     
-    # Repurpose the default active sheet for "Unmapped Floor Scope" since "Mapped Rooms" is removed
-    ws_fs = wb.active
-    ws_fs.title = "Unmapped Floor Scope"
-    ws_fs.append(["Unmapped Floor Scope Files"])
-    for f in unmapped_fs:
-        ws_fs.append([f])
-        
-    ws_bms = wb.create_sheet(title="Unmapped BMS")
+    # Repurpose the default active sheet for "Unmapped BMS"
+    ws_bms = wb.active
+    ws_bms.title = "Unmapped BMS"
     ws_bms.append(["Unmapped BMS Files"])
     for f in unmapped_bms:
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    # Updated headers to merge building and room
     ws_plx.append(["room", "equipment_name", "floor"])
     
     for identifier, mappings in all_floor_mappings.items():
@@ -1581,7 +1583,6 @@ def generate_xlsx_report(all_floor_mappings, unmapped_fs, unmapped_bms, output_x
             equipments = [e.strip() for e in eq_str.split(',')]
             for eq in equipments:
                 if eq:
-                    # Concatenate identifier (building) and room
                     combined_room = f"{identifier}-{room}"
                     ws_plx.append([combined_room, eq, floor_val])
                     
@@ -1606,13 +1607,9 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
     manual_alignments = load_manual_alignments(manual_alignments_path)
     manual_mappings = load_manual_mappings(manual_mappings_path)
 
-    all_fs_files = [f for f in os.listdir(fs_dir) if f.lower().endswith('.svg')]
-    fs_files = [f for f in all_fs_files if not f.lower().endswith('-r.svg')]
-    fs_roofs_skipped = len(all_fs_files) - len(fs_files)
-
-    all_bms_files = [f for f in os.listdir(bms_dir) if f.lower().endswith('.svg')]
-    bms_files = [f for f in all_bms_files if 'roof' not in f.lower()]
-    bms_roofs_skipped = len(all_bms_files) - len(bms_files)
+    # Simplified to include all SVGs (roof logic removed)
+    fs_files = [f for f in os.listdir(fs_dir) if f.lower().endswith('.svg')]
+    bms_files = [f for f in os.listdir(bms_dir) if f.lower().endswith('.svg')]
 
     fs_files_dict = {}
     for f in fs_files:
@@ -1631,36 +1628,37 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
         bms_files_dict[identifier] = f
 
     matched_pairs = {}
-    unmapped_fs = []
     unmapped_bms = []
 
+    # Updated Matching Logic with manual mappings override & blacklist check
     for bms_ident, bms_file in bms_files_dict.items():
-        if manual_mappings is not None:
-            mapping_data = manual_mappings.get(bms_ident)
+        if manual_mappings and bms_ident in manual_mappings:
+            mapping_data = manual_mappings[bms_ident]
             
-            if mapping_data:
-                if not mapping_data['is_match']:
+            # Check for blacklist or NO
+            if mapping_data['execute'] in ['BLACKLIST', 'NO']:
+                continue # Skip entirely, do not add to unmapped_bms
+                
+            # If an explicit mapping target was provided (and isn't "-")
+            fs_mapping = mapping_data['fs_map']
+            if fs_mapping:
+                if fs_mapping in fs_files_dict:
+                    matched_pairs[bms_ident] = {
+                        'fs': fs_files_dict[fs_mapping],
+                        'bms': bms_file
+                    }
+                else:
                     unmapped_bms.append(bms_file)
-                    continue
-                fs_target_ident = mapping_data['target'] if mapping_data['target'] else bms_ident
-            else:
-                unmapped_bms.append(bms_file)
                 continue
-        else:
-            fs_target_ident = bms_ident
-            
-        if fs_target_ident in fs_files_dict:
+                
+        # Fallback to direct name matching
+        if bms_ident in fs_files_dict:
             matched_pairs[bms_ident] = {
-                'fs': fs_files_dict[fs_target_ident],
+                'fs': fs_files_dict[bms_ident],
                 'bms': bms_file
             }
         else:
             unmapped_bms.append(bms_file)
-
-    mapped_fs_files = {pair['fs'] for pair in matched_pairs.values()}
-    for fs_ident, fs_file in fs_files_dict.items():
-        if fs_file not in mapped_fs_files:
-            unmapped_fs.append(fs_file)
 
     if test_identifiers:
         matched_pairs = {k: v for k, v in matched_pairs.items() if k in test_identifiers}
@@ -1672,13 +1670,7 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
     all_transforms = {}
     successful_matches = 0
 
-    if test_identifiers:
-        total_valid_pairs = len(matched_pairs)
-    elif manual_mappings is not None:
-        total_valid_pairs = sum(1 for mapping in manual_mappings.values() if mapping['is_match'])
-    else:
-        total_valid_pairs = len(matched_pairs)
-        
+    total_valid_pairs = len(matched_pairs)
     current_pair_num = 0
 
     for identifier, paths in matched_pairs.items():
@@ -1713,9 +1705,9 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
         except Exception as e:
             print(f"❌ Failed processing {identifier}: {e}")
             
-    if not test_identifiers and (all_floor_mappings or unmapped_fs or unmapped_bms):
+    if not test_identifiers and (all_floor_mappings or unmapped_bms):
         xlsx_path = os.path.join(output_dir, "master_mapping_report.xlsx")
-        generate_xlsx_report(all_floor_mappings, unmapped_fs, unmapped_bms, xlsx_path)
+        generate_xlsx_report(all_floor_mappings, unmapped_bms, xlsx_path)
 
     js_content = f"const ALL_ALIGNMENTS = {json.dumps(all_transforms)};"
     with open(os.path.join(output_dir, "all_alignments_data.js"), "w", encoding="utf-8") as f:
@@ -1725,11 +1717,10 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
     print("📊 PROCESSING SUMMARY")
     print("="*50)
     if not test_identifiers:
-        print(f"📁 Floor Scope folder: {len(fs_files)} valid SVG file(s) found (skipped {fs_roofs_skipped} roofs).")
-        print(f"📁 BMS folder:         {len(bms_files)} valid SVG file(s) found (skipped {bms_roofs_skipped} roofs).")
+        print(f"📁 Floor Scope folder: {len(fs_files)} valid SVG file(s) found.")
+        print(f"📁 BMS folder:         {len(bms_files)} valid SVG file(s) found.")
     print(f"✅ Successfully paired and processed: {successful_matches} file(s).")
     if not test_identifiers:
-        print(f"⚠️ Unmapped Floor Scope files: {len(unmapped_fs)}")
         print(f"⚠️ Unmapped BMS files: {len(unmapped_bms)}")
         
     if debug_mode:
@@ -1752,7 +1743,7 @@ if __name__ == "__main__":
     parser.add_argument('--gap_threshold', type=float, default=5.0, help="Max gap size between BMS double-lines to merge into a single line (default: 5.0)")
     parser.add_argument('--debug', type=str2bool, default=False, help="Run with debug outputs enabled (default: false)")
     parser.add_argument('--manual_alignments', type=str, default=None, help="Path to manual_alignments.xlsx file to bypass auto-alignment")
-    parser.add_argument('--manual_mappings', type=str, default=None, help="Path to manual_mappings.xlsx file to override auto-pairing")
+    parser.add_argument('--manual_mappings', type=str, default=None, help="Path to manual_mappings.xlsx file to override auto-pairing or blacklist floors")
     args = parser.parse_args()
 
     test_identifiers = []
@@ -1764,4 +1755,13 @@ if __name__ == "__main__":
     bms_dir = "/usr/local/google/home/aadalen/Documents/floor-plan-overlay/bms_svgs"
     out_dir = "/usr/local/google/home/aadalen/Documents/floor-plan-overlay/interactive_floor_plans"
     
-    process_directories(fs_dir, bms_dir, out_dir, test_identifiers, args.gap_threshold, args.debug, args.manual_alignments, args.manual_mappings)
+    process_directories(
+        fs_dir, 
+        bms_dir, 
+        out_dir, 
+        test_identifiers, 
+        args.gap_threshold, 
+        args.debug, 
+        args.manual_alignments,
+        args.manual_mappings
+    )

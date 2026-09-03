@@ -1,19 +1,67 @@
 import os
 import json
+import argparse
 
 # Your output directory
 out_dir = "/usr/local/google/home/aadalen/Documents/floor-plan-overlay/interactive_floor_plans"
 
-def create_viewer():
+def create_viewer(manual_mappings_path=None):
     if not os.path.exists(out_dir):
         print(f"❌ Directory not found: {out_dir}")
         return
 
     # Grab all HTML files except the viewer itself
-    html_files = sorted([f for f in os.listdir(out_dir) if f.endswith('.html') and f != 'viewer.html'])
+    all_html_files = sorted([f for f in os.listdir(out_dir) if f.endswith('.html') and f != 'viewer.html'])
     
+    # If the user provided a mappings file, filter the files
+    if manual_mappings_path:
+        if not os.path.exists(manual_mappings_path):
+            print(f"❌ Mapping file not found: {manual_mappings_path}")
+            return
+            
+        try:
+            import pandas as pd
+        except ImportError:
+            print("❌ Missing required libraries to read .xlsx files.")
+            print("   Please run: pip install pandas openpyxl")
+            return
+            
+        try:
+            print(f"📄 Reading mappings from {manual_mappings_path}...")
+            df = pd.read_excel(manual_mappings_path)
+            
+            if 'floor_name' not in df.columns or 'execute_mapping' not in df.columns:
+                print("❌ The Excel file must contain 'floor_name' and 'execute_mapping' columns.")
+                return
+            
+            # Find all rows where execute_mapping is "YES" (case-insensitive for safety)
+            approved_rows = df[df['execute_mapping'].astype(str).str.strip().str.upper() == 'YES']
+            
+            approved_html_names = set()
+            for fname in approved_rows['floor_name']:
+                if isinstance(fname, str):
+                    # Convert 'bms_US-MFA-BV100-1.svg' to 'US-MFA-BV100-1.html'
+                    html_name = fname
+                    if html_name.startswith('bms_'):
+                        html_name = html_name[4:]  # Remove the 'bms_' prefix
+                    if html_name.endswith('.svg'):
+                        html_name = html_name[:-4] + '.html'  # Replace .svg with .html
+                    
+                    approved_html_names.add(html_name)
+            
+            # Filter the directory files by our approved set
+            html_files = [f for f in all_html_files if f in approved_html_names]
+            print(f"ℹ️ Mappings applied: {len(html_files)} files approved for the viewer.")
+            
+        except Exception as e:
+            print(f"❌ Error processing the mapping file: {e}")
+            return
+    else:
+        # If no mappings file provided, use all of them
+        html_files = all_html_files
+
     if not html_files:
-        print("⚠️ No HTML floor plans found in the directory.")
+        print("⚠️ No HTML floor plans found (or none approved) to add to the viewer.")
         return
 
     # Convert Python list to JavaScript array string
@@ -70,6 +118,9 @@ def create_viewer():
             left: 50%; 
             transform: translateX(-50%); 
             z-index: 100; 
+            display: flex;
+            align-items: center;
+            gap: 8px;
         }}
         
         #viewer-ui .search-wrapper {{ width: 300px; }}
@@ -79,6 +130,31 @@ def create_viewer():
             font-size: 14px; 
         }}
         #viewer-ui .search-icon {{ left: 10px; width: 16px; height: 16px; }}
+
+        /* Navigation Buttons */
+        .nav-btn {{
+            background: #444;
+            color: #aaa;
+            border: 1px solid #555;
+            border-radius: 4px;
+            width: 32px;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }}
+        .nav-btn:hover:not(:disabled) {{
+            background: #0066ff;
+            border-color: #0066ff;
+            color: white;
+        }}
+        .nav-btn:disabled {{
+            opacity: 0.5;
+            cursor: not-allowed;
+        }}
+        .nav-btn svg {{ width: 18px; height: 18px; stroke-width: 2.5; }}
 
         /* ---------------- SHARED SEARCH STYLES ---------------- */
         .search-wrapper {{ position: relative; margin: 0 auto; }}
@@ -138,6 +214,12 @@ def create_viewer():
     <!-- MAIN VIEWER (Hidden until a floor is selected) -->
     <div id="viewer-ui">
         <div id="search-container">
+            <button id="prevBtn" class="nav-btn" title="Previous Floor (Left Arrow)">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="15 18 9 12 15 6"></polyline>
+                </svg>
+            </button>
+
             <div class="search-wrapper">
                 <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                     <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/>
@@ -145,6 +227,12 @@ def create_viewer():
                 <input type="text" id="viewerSearchInput" class="search-input" placeholder="Search floor..." autocomplete="off">
                 <div id="viewerDropdown" class="dropdown-content"></div>
             </div>
+
+            <button id="nextBtn" class="nav-btn" title="Next Floor (Right Arrow)">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+            </button>
         </div>
         <iframe id="iframe-container" src=""></iframe>
     </div>
@@ -154,9 +242,16 @@ def create_viewer():
         const iframe = document.getElementById('iframe-container');
         const landingPage = document.getElementById('landing-page');
         const viewerUI = document.getElementById('viewer-ui');
+        
+        const prevBtn = document.getElementById('prevBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        
+        let currentIndex = -1; // Keep track of the currently loaded floor plan
 
         function loadFile(index) {{
-            if (files.length === 0) return;
+            if (files.length === 0 || index < 0 || index >= files.length) return;
+            
+            currentIndex = index; // Update current index
             
             // Switch from landing page to viewer UI
             landingPage.style.display = 'none';
@@ -168,7 +263,35 @@ def create_viewer():
             // Clear both search bars so they are ready for the next search
             document.getElementById('landingSearchInput').value = '';
             document.getElementById('viewerSearchInput').value = '';
+
+            // Update disabled state of navigation buttons
+            prevBtn.disabled = (currentIndex === 0);
+            nextBtn.disabled = (currentIndex === files.length - 1);
         }}
+
+        // Button click event listeners
+        prevBtn.addEventListener('click', () => {{
+            if (currentIndex > 0) loadFile(currentIndex - 1);
+        }});
+
+        nextBtn.addEventListener('click', () => {{
+            if (currentIndex < files.length - 1) loadFile(currentIndex + 1);
+        }});
+
+        // Global Keyboard navigation
+        document.addEventListener('keydown', (e) => {{
+            // Only fire if the viewer UI is open
+            if (currentIndex === -1) return;
+
+            // Do not intercept if the user is typing in a search input
+            if (document.activeElement.tagName === 'INPUT') return;
+
+            if (e.key === 'ArrowLeft') {{
+                if (currentIndex > 0) loadFile(currentIndex - 1);
+            }} else if (e.key === 'ArrowRight') {{
+                if (currentIndex < files.length - 1) loadFile(currentIndex + 1);
+            }}
+        }});
 
         // Reusable function to set up search logic for both the landing page and the top navbar
         function setupSearch(inputId, dropdownId) {{
@@ -229,4 +352,8 @@ def create_viewer():
     print(f"Open this file in your browser: {output_path}")
 
 if __name__ == "__main__":
-    create_viewer()
+    parser = argparse.ArgumentParser(description="Generate an interactive viewer for floor plans.")
+    parser.add_argument("--manual_mappings", type=str, help="Path to an .xlsx file containing mapping approvals", default=None)
+    args = parser.parse_args()
+
+    create_viewer(args.manual_mappings)
