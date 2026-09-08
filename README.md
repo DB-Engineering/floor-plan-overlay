@@ -143,6 +143,15 @@ python generate_viewer.py [--manual_mappings path/to/your/mapping_file.xlsx]
 
 * `viewer.html`: The master interface for browsing your mapped floor plans.
 
+### Step 5: Export Mappings to PLX
+
+Exports all asset <-> room mappings to PLX for downstream usage.
+
+**Usage:**
+
+* Overwrite the data found in this [spreadsheet](https://docs.google.com/spreadsheets/d/17B4Ru1MR46KXT62hKSm3IzWh1c7djA-NqsRuGs-lRtA/edit?resourcekey=0-R_4i1PuhX1k0NtKKY2Q0tw&gid=0#gid=0) with the data from the "PLX Export" tab of the [master_mapping_report.xlsx](./interactive_floor_plans/master_mapping_report.xlsx)
+* Run this [script](https://plx.corp.google.com/scripts2/script_9f._cb33cc_5ebe_460f_a983_7dd7931685fa) to update the PLX table
+
 ## Configuration Files
 
 The pipeline optionally uses two external Excel files to give you manual control over routing, filtering, and geometry transformations.
