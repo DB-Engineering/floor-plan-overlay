@@ -42,7 +42,7 @@ def attach_to_floorscope_page(playwright):
     return browser, context, page
 
 
-def extract_and_save_svg(page, original_floor_name, output_dir, target_selector, stats):
+def extract_and_save_svg(page, original_floor_name, target_floor_name, output_dir, target_selector, stats):
     """Helper function to extract the SVG from the DOM, clean it, and save to disk."""
     try:
         target_svg = page.locator(target_selector).first
@@ -103,11 +103,10 @@ def extract_and_save_svg(page, original_floor_name, output_dir, target_selector,
         svg_content = re.sub(r'\s_ng[a-zA-Z0-9\-]+(?:="[^"]*")?', '', svg_content)
         svg_content = re.sub(r'<!---->', '', svg_content)
 
-        # Save directly as an SVG file using the cleaned floor name
-        safe_floor_name = original_floor_name.replace("/", "-").replace(" ", "_")
+        # Save directly as an SVG file using the TARGET floor name (Floorscope mapping)
+        safe_floor_name = target_floor_name.replace("/", "-").replace(" ", "_")
         
-        # Strip bms_ prefix and .svg suffix for the final filename
-        safe_floor_name = re.sub(r'^bms_', '', safe_floor_name)
+        # Defensive check: Strip .svg if it already exists so we don't end up with .svg.svg
         safe_floor_name = re.sub(r'\.svg$', '', safe_floor_name, flags=re.IGNORECASE)
         
         file_name = f"{safe_floor_name}.svg"
@@ -173,7 +172,7 @@ def process_floor(page, original_floor_name, target_floor_name, output_dir, curr
         return stats
 
     # Extract the SVG
-    extract_and_save_svg(page, original_floor_name, output_dir, target_selector, stats)
+    extract_and_save_svg(page, original_floor_name, target_floor_name, output_dir, target_selector, stats)
 
     return stats
 

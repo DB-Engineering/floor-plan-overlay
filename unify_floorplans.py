@@ -1562,7 +1562,6 @@ def generate_interactive_html(fs_svg, bms_svg, output_filename="interactive_map.
 def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
     wb = openpyxl.Workbook()
     
-    # Repurpose the default active sheet for "Unmapped BMS"
     ws_bms = wb.active
     ws_bms.title = "Unmapped BMS"
     ws_bms.append(["Unmapped BMS Files"])
@@ -1570,11 +1569,15 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["room", "equipment_name", "floor"])
+    ws_plx.append(["space_id", "equipment_name", "floor"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
         floor_val = parts[-1] if parts else ""
+        
+        # Extract the site prefix (e.g., "US-SBO" or "US-MTV") from the identifier
+        id_parts = identifier.split('-')
+        site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
         for room, eq_str in mappings:
             if not eq_str.strip():
@@ -1583,7 +1586,13 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
             equipments = [e.strip() for e in eq_str.split(',')]
             for eq in equipments:
                 if eq:
-                    combined_room = f"{identifier}-{room}"
+                    # If the room ID already starts with the site prefix, it's fully qualified. 
+                    # If not, it's a short ID (like 'BA2') and needs the identifier prepended.
+                    if room.startswith(site_prefix):
+                        combined_room = room
+                    else:
+                        combined_room = f"{identifier}-{room}"
+                        
                     ws_plx.append([combined_room, eq, floor_val])
                     
     wb.save(output_xlsx_path)
@@ -1630,31 +1639,26 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
     matched_pairs = {}
     unmapped_bms = []
 
-    # Updated Matching Logic with manual mappings override & blacklist check
+    # Updated Matching Logic with manual mappings override & blacklist/NO/TBD check
     for bms_ident, bms_file in bms_files_dict.items():
+        fs_target = bms_ident
+        
         if manual_mappings and bms_ident in manual_mappings:
             mapping_data = manual_mappings[bms_ident]
+            exec_flag = mapping_data['execute']
             
-            # Check for blacklist or NO
-            if mapping_data['execute'] in ['BLACKLIST', 'NO']:
-                continue # Skip entirely, do not add to unmapped_bms
+            # Check for blacklist, NO, or TBD
+            if exec_flag in ['BLACKLIST', 'NO', 'TBD']:
+                continue # Skip entirely, do not process or add to unmapped_bms
                 
             # If an explicit mapping target was provided (and isn't "-")
-            fs_mapping = mapping_data['fs_map']
-            if fs_mapping:
-                if fs_mapping in fs_files_dict:
-                    matched_pairs[bms_ident] = {
-                        'fs': fs_files_dict[fs_mapping],
-                        'bms': bms_file
-                    }
-                else:
-                    unmapped_bms.append(bms_file)
-                continue
+            if mapping_data['fs_map']:
+                fs_target = mapping_data['fs_map']
                 
-        # Fallback to direct name matching
-        if bms_ident in fs_files_dict:
+        # Attempt to match (either explicitly defined target or fallback direct name)
+        if fs_target in fs_files_dict:
             matched_pairs[bms_ident] = {
-                'fs': fs_files_dict[bms_ident],
+                'fs': fs_files_dict[fs_target],
                 'bms': bms_file
             }
         else:
@@ -1707,6 +1711,7 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, gap_
             
     if not test_identifiers and (all_floor_mappings or unmapped_bms):
         xlsx_path = os.path.join(output_dir, "master_mapping_report.xlsx")
+        # Generate XLSX (Note: updated to 3 parameters based on previous revisions)
         generate_xlsx_report(all_floor_mappings, unmapped_bms, xlsx_path)
 
     js_content = f"const ALL_ALIGNMENTS = {json.dumps(all_transforms)};"

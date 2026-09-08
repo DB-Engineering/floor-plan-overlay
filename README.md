@@ -7,14 +7,7 @@ This project contains an end-to-end Python workflow that extracts SVG floor plan
 * **Python:** 3.8 or higher
 * **Network:** Access to Bay Area ALC BMS servers and Floorscope
 
-**Clone the Repository**  
-First, clone the project to your local machine and navigate into the directory:
-```bash
-git clone https://github.com/DB-Engineering/floor-plan-overlay.git
-cd floor-plan-overlay
-```
-
-**Install Python Dependencies**  
+**1. Install Python Dependencies**  
 Install all required packages using the provided `requirements.txt` file:
 ```bash
 pip install -r requirements.txt
@@ -68,7 +61,7 @@ python pull_bms_floorplan.py [--create_floor_name_conversions true/false]
 * `floor_list.xlsx`: A list of successfully extracted SVGs.
 * `bms_name_conversions.xlsx`: A log of how raw BMS floor names were normalized. This file is only generated if `--create_floor_name_conversions` is set to `true` during execution.
 
-### Step 2: Floorscope SVG Scraper
+### Step 2: Floorscope SVG Extractor
 
 Connects to Floorscope, navigates directly to the floors gathered in Step 1, and extracts the raw SVG data.
 
@@ -142,15 +135,6 @@ python generate_viewer.py [--manual_mappings path/to/your/mapping_file.xlsx]
 **Outputs:**
 
 * `viewer.html`: The master interface for browsing your mapped floor plans.
-
-### Step 5: Export Mappings to PLX
-
-Exports all asset <-> room mappings to PLX for downstream usage.
-
-**Usage:**
-
-* Overwrite the data found in this [spreadsheet](https://docs.google.com/spreadsheets/d/17B4Ru1MR46KXT62hKSm3IzWh1c7djA-NqsRuGs-lRtA/edit?resourcekey=0-R_4i1PuhX1k0NtKKY2Q0tw&gid=0#gid=0) with the data from the "PLX Export" tab of the [master_mapping_report.xlsx](./interactive_floor_plans/master_mapping_report.xlsx)
-* Run this [script](https://plx.corp.google.com/scripts2/script_9f._cb33cc_5ebe_460f_a983_7dd7931685fa) to update the PLX table
 
 ## Configuration Files
 
