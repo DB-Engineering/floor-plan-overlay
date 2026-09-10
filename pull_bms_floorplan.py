@@ -81,7 +81,7 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversio
         let data = { width: 1000, height: 1000, equipment: [], compass: null };
         let minX = 999999, minY = 999999, maxX = -999999, maxY = -999999;
         
-        let areas = document.querySelectorAll('map area[shape="polygon"]');
+        let areas = document.querySelectorAll('map area');
         if (areas.length === 0) return null;
         
         let mapImg = document.querySelector('img[usemap]');
@@ -141,6 +141,10 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversio
         });
         
         areas.forEach(area => {
+            let shape = (area.getAttribute('shape') || 'rect').toLowerCase();
+            if (shape === 'poly') shape = 'polygon';
+            if (shape !== 'polygon' && shape !== 'rect') return;
+
             let href = area.getAttribute('href') || area.getAttribute('data-href') || '';
             let match = href.match(/'#([^']+)'/);
             let equipId = match ? match[1] : 'Unknown';
@@ -150,32 +154,53 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversio
             let coords = area.getAttribute('coords');
             
             if (coords) {
-                let ptsArray = coords.split(',').map(s => s.trim()).filter(s => s !== "");
+                let ptsArray = coords.split(',').map(s => parseFloat(s.trim())).filter(n => !isNaN(n));
                 let points = [];
                 let cx = 0, cy = 0, count = 0;
                 
-                for (let i = 0; i < ptsArray.length; i += 2) {
-                    if (ptsArray[i] && ptsArray[i+1]) {
-                        let px = parseFloat(ptsArray[i]);
-                        let py = parseFloat(ptsArray[i+1]);
+                if (shape === 'rect' && ptsArray.length >= 4) {
+                    let x1 = ptsArray[0], y1 = ptsArray[1], x2 = ptsArray[2], y2 = ptsArray[3];
+                    points = [x1+','+y1, x2+','+y1, x2+','+y2, x1+','+y2];
+                    cx = (x1 + x2) / 2;
+                    cy = (y1 + y2) / 2;
+                    count = 4;
+                    
+                    if (x1 < minX) minX = x1;
+                    if (x2 > maxX) maxX = x2;
+                    if (y1 < minY) minY = y1;
+                    if (y2 > maxY) maxY = y2;
+                    if (x2 < minX) minX = x2;
+                    if (x1 > maxX) maxX = x1;
+                    if (y2 < minY) minY = y2;
+                    if (y1 > maxY) maxY = y1;
+                } else if (shape === 'polygon' && ptsArray.length >= 6) {
+                    let sumX = 0, sumY = 0;
+                    for (let i = 0; i < ptsArray.length - 1; i += 2) {
+                        let px = ptsArray[i];
+                        let py = ptsArray[i+1];
                         points.push(px + ',' + py);
-                        cx += px; cy += py; count++;
+                        sumX += px; sumY += py; count++;
                         
                         if (px < minX) minX = px;
                         if (px > maxX) maxX = px;
                         if (py < minY) minY = py;
                         if (py > maxY) maxY = py;
                     }
+                    cx = sumX / count;
+                    cy = sumY / count;
                 }
                 
-                data.equipment.push({
-                    id: equipId,
-                    alt_text: altText.replace(/\\n/g, ' ').trim(),
-                    name: name.replace(/\\n/g, ' '),
-                    points: points.join(' '),
-                    cx: count > 0 ? cx / count : 0,
-                    cy: count > 0 ? cy / count : 0
-                });
+                // Only save shapes that form valid areas (at least a triangle or rect)
+                if (count >= 3) {
+                    data.equipment.push({
+                        id: equipId,
+                        alt_text: altText.replace(/\\n/g, ' ').trim(),
+                        name: name.replace(/\\n/g, ' '),
+                        points: points.join(' '),
+                        cx: cx,
+                        cy: cy
+                    });
+                }
             }
         });
         

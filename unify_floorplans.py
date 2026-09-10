@@ -334,7 +334,7 @@ def align_floor_plans(fs_rooms, bms_rooms, identifier=None, manual_transform=Non
         return fs_mirrored, get_bounds(bms_rooms), fs_mirrored, manual_transform
 
     if manual_transform:
-        print(f"    ⚡ Applying manual alignment.")
+        print(f"    ⚡ Applying alignment.")
         aligned_fs = apply_manual_transform(fs_mirrored, manual_transform)
         return aligned_fs, get_bounds(bms_polys), fs_mirrored, manual_transform
 
