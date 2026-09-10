@@ -1,6 +1,7 @@
 import argparse
 from playwright.sync_api import sync_playwright
 import os
+import shutil
 import logging
 import re
 import pandas as pd
@@ -242,8 +243,8 @@ def main():
     parser.add_argument(
         "--floor_list", 
         type=str, 
-        required=True, 
-        help="Path to the Excel file containing the 'floor_name' column."
+        required=False, 
+        help="Path to the Excel file containing the 'floor_name' column. Required unless --single_floor_pull is true."
     )
     
     parser.add_argument(
@@ -260,8 +261,20 @@ def main():
         default="false",
         help="Set to 'true' to generate the floorscope_extraction_results.xlsx summary file."
     )
+
+    parser.add_argument(
+        "--single_floor_pull", 
+        type=str,
+        choices=["true", "false", "True", "False"],
+        default="false",
+        help="Set to 'true' to extract the SVG from the currently open tab without navigating or reading spreadsheets."
+    )
     
     args = parser.parse_args()
+
+    # Enforce --floor_list requirement manually if not running in single pull mode
+    if args.single_floor_pull.lower() != 'true' and not args.floor_list:
+        parser.error("--floor_list is required unless --single_floor_pull is set to 'true'.")
 
     # Setup Logging
     logging.basicConfig(
@@ -271,63 +284,76 @@ def main():
 
     # Output directory for raw SVGs
     output_dir = "./floorscope_svgs"
+    
+    # Completely remove the old directory if it exists to avoid mixing data
+    # (Skip this if we are just pulling a single floor, so we don't wipe existing data)
+    if args.single_floor_pull.lower() != 'true':
+        if os.path.exists(output_dir):
+            print(f"Clearing old data from {output_dir}...")
+            shutil.rmtree(output_dir)
+        
+    # Recreate a fresh, empty directory (or ensure it exists for single pulls)
     os.makedirs(output_dir, exist_ok=True)
 
-    # 1. Load Manual Mappings (if provided)
     mappings = {}
-    if args.manual_mappings:
-        try:
-            df_map = pd.read_excel(args.manual_mappings)
-            required_cols = ['floor_name', 'floorscope_mapping', 'execute_mapping']
-            
-            if not all(col in df_map.columns for col in required_cols):
-                print(f"Warning: manual_mappings file must contain {required_cols} columns. Proceeding without mappings.")
-            else:
-                for _, row in df_map.iterrows():
-                    if pd.isna(row['floor_name']):
-                        continue
-                        
-                    raw_name = str(row['floor_name']).strip()
-                    fs_name = str(row['floorscope_mapping']).strip()
-                    execute_val = str(row['execute_mapping']).strip()
-                    
-                    # Create a clean key to perfectly match the format found in floor_list.xlsx
-                    clean_key = re.sub(r'^bms_', '', raw_name)
-                    clean_key = re.sub(r'\.svg$', '', clean_key, flags=re.IGNORECASE)
-                    
-                    # If mapping is a dash or empty, use the clean key so it searches properly if executed
-                    if fs_name.lower() in ['-', 'nan', 'none', '']:
-                        fs_name = clean_key
-                        
-                    mapping_data = {
-                        'target': fs_name,
-                        'execute': execute_val
-                    }
-                    
-                    mappings[clean_key] = mapping_data
-                    mappings[raw_name] = mapping_data
-                    
-                print(f"Loaded {len(mappings)} potential target URL mappings from {args.manual_mappings}")
-        except Exception as e:
-            print(f"Error reading manual_mappings file: {str(e)}")
-            return
+    floors = []
 
-    # 2. Read the Main Floor List
-    try:
-        df = pd.read_excel(args.floor_list)
-        if 'floor_name' not in df.columns:
-            raise ValueError("The spreadsheet must contain a column named 'floor_name'.")
+    # Skip spreadsheet parsing completely if running a single pull
+    if args.single_floor_pull.lower() != 'true':
+        # 1. Load Manual Mappings (if provided)
+        if args.manual_mappings:
+            try:
+                df_map = pd.read_excel(args.manual_mappings)
+                required_cols = ['floor_name', 'floorscope_mapping', 'execute_mapping']
+                
+                if not all(col in df_map.columns for col in required_cols):
+                    print(f"Warning: manual_mappings file must contain {required_cols} columns. Proceeding without mappings.")
+                else:
+                    for _, row in df_map.iterrows():
+                        if pd.isna(row['floor_name']):
+                            continue
+                            
+                        raw_name = str(row['floor_name']).strip()
+                        fs_name = str(row['floorscope_mapping']).strip()
+                        execute_val = str(row['execute_mapping']).strip()
+                        
+                        # Create a clean key to perfectly match the format found in floor_list.xlsx
+                        clean_key = re.sub(r'^bms_', '', raw_name)
+                        clean_key = re.sub(r'\.svg$', '', clean_key, flags=re.IGNORECASE)
+                        
+                        # If mapping is a dash or empty, use the clean key so it searches properly if executed
+                        if fs_name.lower() in ['-', 'nan', 'none', '']:
+                            fs_name = clean_key
+                            
+                        mapping_data = {
+                            'target': fs_name,
+                            'execute': execute_val
+                        }
+                        
+                        mappings[clean_key] = mapping_data
+                        mappings[raw_name] = mapping_data
+                        
+                    print(f"Loaded {len(mappings)} potential target URL mappings from {args.manual_mappings}")
+            except Exception as e:
+                print(f"Error reading manual_mappings file: {str(e)}")
+                return
+
+        # 2. Read the Main Floor List
+        try:
+            df = pd.read_excel(args.floor_list)
+            if 'floor_name' not in df.columns:
+                raise ValueError("The spreadsheet must contain a column named 'floor_name'.")
+                
+            # Drop empty rows and get a list of unique floors
+            floors = df['floor_name'].dropna().astype(str).unique().tolist()
+            print(f"Found {len(floors)} floors to process.")
             
-        # Drop empty rows and get a list of unique floors
-        floors = df['floor_name'].dropna().astype(str).unique().tolist()
-        print(f"Found {len(floors)} floors to process.")
-        
-    except ValueError as ve:
-        print(f"Error reading Excel file: {str(ve)}")
-        return
-    except Exception as e:
-        print(f"Error reading Excel file. Make sure it is a valid spreadsheet. Details: {str(e)}")
-        return
+        except ValueError as ve:
+            print(f"Error reading Excel file: {str(ve)}")
+            return
+        except Exception as e:
+            print(f"Error reading Excel file. Make sure it is a valid spreadsheet. Details: {str(e)}")
+            return
 
     # Track overall summary metrics and retries
     execution_summary = []
@@ -343,7 +369,43 @@ def main():
             
             print(f"Successfully attached to Chrome.")
 
-            # --- FIRST PASS ---
+            # --- SINGLE FLOOR PULL MODE ---
+            if args.single_floor_pull.lower() == 'true':
+                print(f"\n{'='*60}")
+                print(f" SINGLE FLOOR PULL MODE ")
+                print(f"{'='*60}")
+                
+                # Derive the floor name directly from the current URL
+                current_url = page.url
+                # Get the last segment of the URL and strip out hashes/queries
+                floor_name_from_url = current_url.rstrip('/').split('/')[-1].split('#')[0].split('?')[0]
+                
+                if not floor_name_from_url or floor_name_from_url == "floorscope.googleplex.com":
+                    floor_name_from_url = "manual_extract"
+                    
+                print(f"Current URL: {current_url}")
+                print(f"Derived Floor Name: {floor_name_from_url}")
+                
+                stats = {
+                    "floor_name": floor_name_from_url,
+                    "status": "success",
+                    "error_msg": None
+                }
+                
+                target_selector = "svg.floor-plan-interactive"
+                try:
+                    page.wait_for_selector(target_selector, state="attached", timeout=15000)
+                    extract_and_save_svg(page, floor_name_from_url, floor_name_from_url, output_dir, target_selector, stats)
+                    if stats["status"] == "success":
+                        print("\n[✓] Single floor extracted successfully.")
+                    else:
+                        print(f"\n[!] Extraction failed: {stats['error_msg']}")
+                except Exception as e:
+                    print(f"\n[!] Main floor plan SVG canvas not found. Make sure the floor plan is fully loaded. Error: {str(e)}")
+                    
+                return # End the script after a single pull
+
+            # --- BATCH SPREADSHEET PULL MODE ---
             total_floors = len(floors)
             for i, floor_name in enumerate(floors, 1):
                 f_name = floor_name.strip()

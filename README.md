@@ -68,7 +68,7 @@ Connects to Floorscope, navigates directly to the floors gathered in Step 1, and
 **Usage:**
 
 ```bash
-python pull_floorscope_floorplan.py --floor_list ./bms_svgs/floor_list.xlsx [--manual_mappings ./manual_mappings.xlsx] [--generate_extraction_results true]
+python pull_floorscope_floorplan.py --floor_list ./floor_list.xlsx [--manual_mappings ./manual_mappings.xlsx] [--generate_extraction_results true]
 
 ```
 

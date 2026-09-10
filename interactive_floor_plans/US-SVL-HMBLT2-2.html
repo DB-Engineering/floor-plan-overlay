@@ -1,899 +1,897 @@
-
-    <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <title>US-SVL-HMBLT2-2 Debugger</title>
-        <script src="https://d3js.org/d3.v7.min.js"></script>
-        <!-- Adding polygon-clipping library for calculating mathematical overlaps locally in JS -->
-        <script src="https://unpkg.com/polygon-clipping@0.15.3/dist/polygon-clipping.umd.js"></script>
-        <!-- SheetJS for exporting XLSX directly from the browser -->
-        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-        <!-- Load all script-generated alignments for bulk export -->
-        <script src="all_alignments_data.js"></script>
-        <style>
-            body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background: #f0f0f0; }
-            #top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 50px; background: #222; color: white; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100; }
-            .view-btn { padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }
-            .view-btn.active { background: #0066ff; }
-            .view-btn:hover:not(.active) { background: #666; }
-            #main-content { display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }
-            #sidebar { width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }
-            #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
-            #svg-container:active { cursor: grabbing; }
-            #sidebar label.legend { display: block; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
-            .legend-bms { color: blue; }
-            .legend-fs { color: red; }
-            .shortcuts { font-size: 12px; color: #444; background: #f9f9f9; padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-top: 15px; }
-            .manual-align { margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; }
-            .manual-align h4 { margin: 0 0 5px 0; font-size: 14px; }
-            .manual-align .desc { font-size: 11px; color: #666; margin-bottom: 10px; line-height: 1.4; }
-            .manual-align label.adj-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }
-            .manual-align input[type="number"] { width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }
-            .btn-reset { margin-top: 10px; width: 100%; padding: 6px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s; }
-            .btn-reset:hover { background: #e0e0e0; }
-            #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
-            .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
-            .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
-            .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-            .data-table tr:hover { background: #f1f1f1; }
-            .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
-            .data-table a:hover { text-decoration: underline; }
-            #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
-            #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-            #popup td { padding: 6px; border-bottom: 1px solid #eee; }
-            #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
-            
-            /* MAP FIX: Allow background panning and prevent child elements from blocking drags */
-            svg { width: 100%; height: 100%; display: block; pointer-events: all; }
-            text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
-            
-            .is-panning #zoom-group { pointer-events: none !important; }
-            
-            .bms-poly { fill: rgba(0, 85, 255, 0.3); stroke: blue; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
-            .bms-poly:hover { fill: rgba(0, 85, 255, 0.6); stroke-width: 2.0; }
-            .fs-poly { fill: rgba(255, 0, 0, 0.2); stroke: red; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
-            .fs-poly:hover { fill: rgba(255, 0, 0, 0.6); stroke-width: 2.0; }
-            .bms-poly.is-selected { fill: rgba(0, 85, 255, 0.7) !important; stroke-width: 2.5 !important; stroke: blue !important; }
-            .fs-poly.is-selected { fill: rgba(255, 0, 0, 0.7) !important; stroke-width: 2.5 !important; stroke: red !important; }
-        </style>
-    </head>
-    <body>
-        <div id="top-bar">
-            <strong style="margin-right: 30px; font-size: 18px; letter-spacing: 1px;">US-SVL-HMBLT2-2</strong>
-            <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
-            <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
-        </div>
-
-        <div id="main-content">
-            <div id="sidebar">
-                <h3 style="margin-top: 0;">Layer Toggles</h3>
-                <label class="legend legend-bms"><input type="checkbox" id="toggle-bms" checked> Show BMS Zones</label>
-                <label class="legend legend-fs"><input type="checkbox" id="toggle-fs" checked> Show Floor Scope</label>
-                
-                <div class="manual-align">
-                    <h4>Manual Alignment UI</h4>
-                    <div class="desc">
-                        Adjust visually, then hit Regenerate to update overlaps.<br><br>
-                        <span style="color: limegreen; font-size: 14px;">●</span> Scale Anchor (Dynamic SW Corner)<br>
-                        <span style="color: magenta; font-size: 14px;">●</span> Rotate Anchor (Centroid)
-                    </div>
-                    <label class="adj-label" style="margin-top: 10px;">Translate X: <input type="number" id="adj-x" value="47.999" step="5"></label>
-                    <label class="adj-label">Translate Y: <input type="number" id="adj-y" value="1249.875" step="5"></label>
-                    <label class="adj-label">Scale (Aspect): <input type="number" id="adj-s" value="1.0" step="0.01"></label>
-                    <label class="adj-label">Scale X: <input type="number" id="adj-sx" value="0.3694" step="0.01"></label>
-                    <label class="adj-label">Scale Y: <input type="number" id="adj-sy" value="0.3681" step="0.01"></label>
-                    <label class="adj-label">Rotate (°): <input type="number" id="adj-r" value="0.0" step="0.5"></label>
-                    <button class="btn-reset" onclick="resetAlignment()">Reset Alignment</button>
-                    
-                    <button id="btn-regen" class="btn-reset" onclick="regenerateMappings()" style="background: #cce5ff; border-color: #b8daff; color: #004085; font-weight: bold; margin-top: 15px;">🔄 Regenerate Mappings</button>
-                    
-                    <button id="btn-save" class="btn-reset" onclick="saveAlignment()" style="background: #d4edda; border-color: #c3e6cb; color: #155724; font-weight: bold; margin-top: 15px;">💾 Save Current Alignment</button>
-                    
-                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 15px; padding-top: 15px; border-top: 1px solid #ccc;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span id="saved-count" style="font-size: 12px; font-weight: bold; color: #555;">Manual Saves: 0</span>
-                            <button class="btn-reset" onclick="downloadXLSX('manual')" style="margin: 0; padding: 4px 8px; width: auto; font-size: 11px;">📥 Download Manual</button>
-                        </div>
-                        <button class="btn-reset" onclick="downloadXLSX('all')" style="margin: 0; padding: 6px; font-size: 11px; background: #e2e3e5; color: #383d41; border-color: #d6d8db; font-weight: bold;">📥 Download ALL (Auto + Manual)</button>
-                    </div>
-                </div>
-
-                <div class="shortcuts">
-                    <b>Interactions:</b><br>
-                    🖱️ <b>Drag:</b> Pan Map<br>
-                    🖱️ <b>Scroll:</b> Zoom Map<br>
-                    🛑 <b>ALT + Click:</b> View FS Info<br>
-                    🔷 <b>CTRL + Click:</b> View BMS Info
-                </div>
-                
-                <button class="btn-reset" onclick="resetZoom()" style="margin-top: 15px; font-weight: bold; background: #e0e0e0; border-color: #bbb;">⌂ Reset Map View</button>
-            </div>
-
-            <div id="svg-container">
-                <svg id="map-svg" viewBox="-106.80000000000001 -106.80000000000001 1281.6 994.6">
-                    <g id="zoom-group">
-                        <g id="bms-layer">
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-1" points="35.0,28.0 130.0,123.0 231.0,123.0 231.0,28.0 35.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-1&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-1 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-1 CO2&quot;, &quot;_cx&quot;: 154.21773288439954, &quot;_cy&quot;: 70.4354657687991}"></polygon>
-            <text x="154.21773288439954" y="70.4354657687991" fill="#000080" data-cx="154.21773288439954" data-cy="70.4354657687991">2-3-1</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-36" points="422.0,28.0 422.0,123.0 490.0,123.0 490.0,28.0 422.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-36&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;_cx&quot;: 456.0, &quot;_cy&quot;: 75.5}"></polygon>
-            <text x="456.0" y="75.5" fill="#000080" data-cx="456.0" data-cy="75.5">2-3-36</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-37" points="682.0,28.0 682.0,163.0 801.0,163.0 801.0,126.0 804.0,123.0 851.0,123.0 851.0,28.0 682.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-37&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-37 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-37 CO2&quot;, &quot;_cx&quot;: 760.7918778068638, &quot;_cy&quot;: 90.94313023847835}"></polygon>
-            <text x="760.7918778068638" y="90.94313023847835" fill="#000080" data-cx="760.7918778068638" data-cy="90.94313023847835">2-2-37</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-4" points="493.0,28.0 493.0,123.0 628.0,122.0 631.0,125.0 631.0,163.0 679.0,163.0 679.0,28.0 493.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-4&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-4 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-4 CO2&quot;, &quot;_cx&quot;: 592.799323909035, &quot;_cy&quot;: 81.97864167178857}"></polygon>
-            <text x="592.799323909035" y="81.97864167178857" fill="#000080" data-cx="592.799323909035" data-cy="81.97864167178857">2-2-4</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-5" points="854.0,28.0 854.0,123.0 976.0,123.0 1065.0,29.0 1066.0,28.0 854.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-5&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-5 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-5 CO2&quot;, &quot;_cx&quot;: 939.5058050958761, &quot;_cy&quot;: 71.23530338849488}"></polygon>
-            <text x="939.5058050958761" y="71.23530338849488" fill="#000080" data-cx="939.5058050958761" data-cy="71.23530338849488">2-2-5</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-6" points="979.0,124.0 979.0,274.0 1068.0,274.0 1068.0,30.0 979.0,124.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-6&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-6 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-6 CO2&quot;, &quot;_cx&quot;: 1027.0389170896785, &quot;_cy&quot;: 173.6311336717428}"></polygon>
-            <text x="1027.0389170896785" y="173.6311336717428" fill="#000080" data-cx="1027.0389170896785" data-cy="173.6311336717428">2-2-6</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-7" points="977.0,277.0 977.0,503.0 1068.0,503.0 1068.0,277.0 977.0,277.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-7&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-7 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-7 CO2&quot;, &quot;_cx&quot;: 1022.5, &quot;_cy&quot;: 390.0}"></polygon>
-            <text x="1022.5" y="390.0" fill="#000080" data-cx="1022.5" data-cy="390.0">2-2-7</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-8" points="977.0,506.0 977.0,685.0 998.0,706.0 1046.0,755.0 1068.0,778.0 1068.0,506.0 977.0,506.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-8&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-8 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-8 CO2&quot;, &quot;_cx&quot;: 1025.6316436026977, &quot;_cy&quot;: 620.1629447034226}"></polygon>
-            <text x="1025.6316436026977" y="620.1629447034226" fill="#000080" data-cx="1025.6316436026977" data-cy="620.1629447034226">2-2-8</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-9" points="825.0,686.0 825.0,781.0 1067.0,781.0 1045.0,759.0 997.0,710.0 974.0,686.0 825.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-9&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-9 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-9 CO2&quot;, &quot;_cx&quot;: 924.4153990002518, &quot;_cy&quot;: 737.2731326644371}"></polygon>
-            <text x="924.4153990002518" y="737.2731326644371" fill="#000080" data-cx="924.4153990002518" data-cy="737.2731326644371">2-2-9</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-38" points="599.0,686.0 599.0,781.0 822.0,781.0 822.0,686.0 599.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-38&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-38 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-38 CO2&quot;, &quot;_cx&quot;: 710.5, &quot;_cy&quot;: 733.5}"></polygon>
-            <text x="710.5" y="733.5" fill="#000080" data-cx="710.5" data-cy="733.5">2-2-38</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-39" points="317.0,686.0 317.0,781.0 596.0,781.0 596.0,686.0 317.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-39&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-39 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-39 CO2&quot;, &quot;_cx&quot;: 456.5, &quot;_cy&quot;: 733.5}"></polygon>
-            <text x="456.5" y="733.5" fill="#000080" data-cx="456.5" data-cy="733.5">2-3-39</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-23" points="793.0,593.0 793.0,679.0 907.0,679.0 907.0,593.0 857.0,593.0 854.0,597.0 818.0,597.0 815.0,593.0 793.0,593.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-23&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-23 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-23 CO2&quot;, &quot;_cx&quot;: 850.226368159204, &quot;_cy&quot;: 636.6637645107794}"></polygon>
-            <text x="850.226368159204" y="636.6637645107794" fill="#000080" data-cx="850.226368159204" data-cy="636.6637645107794">2-2-23</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-22" points="914.0,624.0 914.0,679.0 970.0,679.0 970.0,624.0 914.0,624.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-22&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-22 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-22 CO2&quot;, &quot;_cx&quot;: 942.0, &quot;_cy&quot;: 651.5}"></polygon>
-            <text x="942.0" y="651.5" fill="#000080" data-cx="942.0" data-cy="651.5">2-2-22</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-43" points="667.0,222.0 667.0,270.0 734.0,270.0 734.0,222.0 667.0,222.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-43&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;_cx&quot;: 700.5, &quot;_cy&quot;: 246.0}"></polygon>
-            <text x="700.5" y="246.0" fill="#000080" data-cx="700.5" data-cy="246.0">2-2-43</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-41" points="391.0,597.0 391.0,683.0 596.0,683.0 596.0,597.0 564.0,597.0 564.0,641.0 561.0,644.0 504.0,644.0 501.0,641.0 501.0,597.0 391.0,597.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-41&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-41 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-41 CO2&quot;, &quot;_cx&quot;: 485.6564245810056, &quot;_cy&quot;: 643.9355838670118}"></polygon>
-            <text x="485.6564245810056" y="643.9355838670118" fill="#000080" data-cx="485.6564245810056" data-cy="643.9355838670118">2-3-41</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-3" points="508.0,597.0 508.0,637.0 557.0,637.0 557.0,597.0 508.0,597.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-3&quot;, &quot;Data Name&quot;: &quot;VAV RH 02-3-3 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 02-3-3 CO2&quot;, &quot;_cx&quot;: 532.5, &quot;_cy&quot;: 617.0}"></polygon>
-            <text x="532.5" y="617.0" fill="#000080" data-cx="532.5" data-cy="617.0">2-3-3</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-24" points="317.0,597.0 317.0,683.0 388.0,683.0 388.0,597.0 317.0,597.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-24&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;_cx&quot;: 352.5, &quot;_cy&quot;: 640.0}"></polygon>
-            <text x="352.5" y="640.0" fill="#000080" data-cx="352.5" data-cy="640.0">2-3-24</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-25" points="133.0,624.0 133.0,679.0 189.0,679.0 189.0,624.0 133.0,624.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-25&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-25 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-25 CO2&quot;, &quot;_cx&quot;: 161.0, &quot;_cy&quot;: 651.5}"></polygon>
-            <text x="161.0" y="651.5" fill="#000080" data-cx="161.0" data-cy="651.5">2-3-25</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-11" points="35.0,781.0 314.0,781.0 314.0,686.0 128.0,686.0 105.0,709.0 57.0,758.0 35.0,781.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-11&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-11 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-11 CO2&quot;, &quot;_cx&quot;: 196.01219668376763, &quot;_cy&quot;: 736.6623273894276}"></polygon>
-            <text x="196.01219668376763" y="736.6623273894276" fill="#000080" data-cx="196.01219668376763" data-cy="736.6623273894276">2-3-11</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-12" points="33.0,504.0 33.0,779.0 54.0,758.0 102.0,709.0 126.0,684.0 126.0,504.0 33.0,504.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-12&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-12 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-12 CO2&quot;, &quot;_cx&quot;: 76.2685637431868, &quot;_cy&quot;: 619.5780420471438}"></polygon>
-            <text x="76.2685637431868" y="619.5780420471438" fill="#000080" data-cx="76.2685637431868" data-cy="619.5780420471438">2-3-12</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-2" points="33.0,339.0 33.0,497.0 73.0,497.0 73.0,339.0 33.0,339.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-2&quot;, &quot;Data Name&quot;: &quot;VAV RH 02-3-2 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 02-3-2 CO2&quot;, &quot;_cx&quot;: 53.0, &quot;_cy&quot;: 418.0}"></polygon>
-            <text x="53.0" y="418.0" fill="#000080" data-cx="53.0" data-cy="418.0">2-3-2</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-29" points="80.0,314.0 80.0,366.0 122.0,366.0 122.0,314.0 80.0,314.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-29&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-29 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-29 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 340.0}"></polygon>
-            <text x="101.0" y="340.0" fill="#000080" data-cx="101.0" data-cy="340.0">2-3-29</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-28" points="80.0,373.0 80.0,425.0 122.0,425.0 122.0,373.0 80.0,373.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-28&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-28 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-28 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 399.0}"></polygon>
-            <text x="101.0" y="399.0" fill="#000080" data-cx="101.0" data-cy="399.0">2-3-28</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-33" points="320.0,384.0 320.0,566.0 408.0,566.0 408.0,476.0 402.0,476.0 399.0,473.0 399.0,384.0 320.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-33&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-33 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-33 CO2&quot;, &quot;_cx&quot;: 361.85789040645057, &quot;_cy&quot;: 477.4525259173935}"></polygon>
-            <text x="361.85789040645057" y="477.4525259173935" fill="#000080" data-cx="361.85789040645057" data-cy="477.4525259173935">2-1-33</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-31" points="402.0,384.0 402.0,473.0 408.0,473.0 411.0,476.0 411.0,566.0 501.0,566.0 501.0,384.0 402.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-31&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-31 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-31 CO2&quot;, &quot;_cx&quot;: 453.68080649384655, &quot;_cy&quot;: 472.83241686305314}"></polygon>
-            <text x="453.68080649384655" y="472.83241686305314" fill="#000080" data-cx="453.68080649384655" data-cy="472.83241686305314">2-1-31</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-30" points="320.0,303.0 320.0,381.0 501.0,381.0 501.0,303.0 320.0,303.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-30&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-30 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-30 CO2&quot;, &quot;_cx&quot;: 410.5, &quot;_cy&quot;: 342.0}"></polygon>
-            <text x="410.5" y="342.0" fill="#000080" data-cx="410.5" data-cy="342.0">2-1-30</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-32" points="575.0,303.0 575.0,381.0 783.0,381.0 783.0,303.0 575.0,303.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-32&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-32 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-32 CO2&quot;, &quot;_cx&quot;: 679.0, &quot;_cy&quot;: 342.0}"></polygon>
-            <text x="679.0" y="342.0" fill="#000080" data-cx="679.0" data-cy="342.0">2-1-32</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-34" points="575.0,384.0 575.0,566.0 678.0,566.0 678.0,384.0 575.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-34&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-34 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-34 CO2&quot;, &quot;_cx&quot;: 626.5, &quot;_cy&quot;: 475.0}"></polygon>
-            <text x="626.5" y="475.0" fill="#000080" data-cx="626.5" data-cy="475.0">2-1-34</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-35" points="681.0,384.0 681.0,566.0 783.0,566.0 783.0,384.0 681.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-35&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-35 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-35 CO2&quot;, &quot;_cx&quot;: 732.0, &quot;_cy&quot;: 475.0}"></polygon>
-            <text x="732.0" y="475.0" fill="#000080" data-cx="732.0" data-cy="475.0">2-1-35</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-20" points="884.0,314.0 884.0,354.0 925.0,354.0 925.0,314.0 884.0,314.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-20&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-20 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-20 CO2&quot;, &quot;_cx&quot;: 904.5, &quot;_cy&quot;: 334.0}"></polygon>
-            <text x="904.5" y="334.0" fill="#000080" data-cx="904.5" data-cy="334.0">2-2-20</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-19" points="853.0,249.0 853.0,270.0 880.0,270.0 880.0,249.0 853.0,249.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-19&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;_cx&quot;: 866.5, &quot;_cy&quot;: 259.5}"></polygon>
-            <text x="866.5" y="259.5" fill="#000080" data-cx="866.5" data-cy="259.5">2-2-19</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_tf_2-4" points="929.0,218.0 929.0,241.0 972.0,241.0 972.0,188.0 934.0,188.0 934.0,215.0 931.0,218.0 929.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-4&quot;, &quot;Data Name&quot;: &quot;TF 2-4&quot;, &quot;Text Label&quot;: &quot;TF 2-4&quot;, &quot;_cx&quot;: 951.798921959222, &quot;_cy&quot;: 215.31380360909304}"></polygon>
-            <text x="951.798921959222" y="215.31380360909304" fill="#000080" data-cx="951.798921959222" data-cy="215.31380360909304">2-4</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_tf_2-2" points="853.0,218.0 853.0,242.0 880.0,242.0 880.0,218.0 853.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-2&quot;, &quot;Data Name&quot;: &quot;TF 2-2&quot;, &quot;Text Label&quot;: &quot;TF 2-2&quot;, &quot;_cx&quot;: 866.5, &quot;_cy&quot;: 230.0}"></polygon>
-            <text x="866.5" y="230.0" fill="#000080" data-cx="866.5" data-cy="230.0">2-2</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-13" points="33.0,30.0 33.0,336.0 73.0,336.0 73.0,223.0 60.0,223.0 57.0,220.0 57.0,126.0 60.0,123.0 126.0,123.0 33.0,30.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-13&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-13 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-13 CO2&quot;, &quot;_cx&quot;: 55.52494779401964, &quot;_cy&quot;: 184.64930910383436}"></polygon>
-            <text x="55.52494779401964" y="184.64930910383436" fill="#000080" data-cx="55.52494779401964" data-cy="184.64930910383436">2-3-13</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-14" points="64.0,130.0 64.0,216.0 122.0,216.0 122.0,130.0 64.0,130.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-14&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-14 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-14 CO2&quot;, &quot;_cx&quot;: 93.0, &quot;_cy&quot;: 173.0}"></polygon>
-            <text x="93.0" y="173.0" fill="#000080" data-cx="93.0" data-cy="173.0">2-3-14</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-15" points="129.0,247.0 129.0,270.0 168.0,270.0 168.0,247.0 129.0,247.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-15&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;_cx&quot;: 148.5, &quot;_cy&quot;: 258.5}"></polygon>
-            <text x="148.5" y="258.5" fill="#000080" data-cx="148.5" data-cy="258.5">2-3-15</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_tf_2-3" points="129.0,190.0 129.0,240.0 168.0,240.0 168.0,190.0 129.0,190.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-3&quot;, &quot;Data Name&quot;: &quot;TF 2-3&quot;, &quot;Text Label&quot;: &quot;TF 2-3&quot;, &quot;_cx&quot;: 148.5, &quot;_cy&quot;: 215.0}"></polygon>
-            <text x="148.5" y="215.0" fill="#000080" data-cx="148.5" data-cy="215.0">2-3</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_tf_2-1" points="221.0,218.0 221.0,243.0 248.0,243.0 248.0,218.0 221.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-1&quot;, &quot;Data Name&quot;: &quot;TF 2-1&quot;, &quot;Text Label&quot;: &quot;TF 2-1&quot;, &quot;_cx&quot;: 234.5, &quot;_cy&quot;: 230.5}"></polygon>
-            <text x="234.5" y="230.5" fill="#000080" data-cx="234.5" data-cy="230.5">2-1</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16" points="406.0,245.0 406.0,270.0 436.0,270.0 436.0,245.0 406.0,245.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 421.0, &quot;_cy&quot;: 257.5}"></polygon>
-            <text x="421.0" y="257.5" fill="#000080" data-cx="421.0" data-cy="257.5">2-3-16</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-18" points="667.0,170.0 667.0,215.0 738.0,215.0 741.0,218.0 741.0,220.0 799.0,220.0 799.0,200.0 802.0,197.0 816.0,197.0 816.0,170.0 761.0,170.0 761.0,196.0 758.0,199.0 754.0,196.0 754.0,170.0 730.0,170.0 730.0,196.0 727.0,199.0 723.0,196.0 723.0,170.0 698.0,170.0 698.0,196.0 695.0,199.0 691.0,196.0 691.0,170.0 667.0,170.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-18&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-18 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-18 CO2&quot;, &quot;_cx&quot;: 741.0384772485908, &quot;_cy&quot;: 193.85524058491953}"></polygon>
-            <text x="741.0384772485908" y="193.85524058491953" fill="#000080" data-cx="741.0384772485908" data-cy="193.85524058491953">2-2-18</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_fc_2_1_co_2-2-40" points="741.0,227.0 741.0,270.0 816.0,270.0 816.0,227.0 741.0,227.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_fc_2_1_co_2-2-40&quot;, &quot;Data Name&quot;: &quot;IDF FC 2.1 &amp;amp; CO 2-2-40&quot;, &quot;Text Label&quot;: &quot;IDF FC 2.1 &amp;amp; CO 2-2-40&quot;, &quot;_cx&quot;: 778.5, &quot;_cy&quot;: 248.5}"></polygon>
-            <text x="778.5" y="248.5" fill="#000080" data-cx="778.5" data-cy="248.5">2-2-40</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-17" points="566.0,208.0 566.0,235.0 597.0,235.0 597.0,195.0 577.0,195.0 577.0,205.0 574.0,208.0 566.0,208.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-17&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;_cx&quot;: 582.775760326827, &quot;_cy&quot;: 216.71992737176578}"></polygon>
-            <text x="582.775760326827" y="216.71992737176578" fill="#000080" data-cx="582.775760326827" data-cy="216.71992737176578">2-2-17</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-42" points="443.0,245.0 443.0,270.0 473.0,270.0 473.0,245.0 443.0,245.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-42&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;_cx&quot;: 458.0, &quot;_cy&quot;: 257.5}"></polygon>
-            <text x="458.0" y="257.5" fill="#000080" data-cx="458.0" data-cy="257.5">2-3-42</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-26" points="129.0,311.0 129.0,617.0 193.0,617.0 193.0,593.0 196.0,590.0 218.0,590.0 218.0,311.0 129.0,311.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-26&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-26 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-26 CO2&quot;, &quot;_cx&quot;: 172.69032695239707, &quot;_cy&quot;: 460.4767067592749}"></polygon>
-            <text x="172.69032695239707" y="460.4767067592749" fill="#000080" data-cx="172.69032695239707" data-cy="460.4767067592749">2-3-26</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-27" points="80.0,432.0 80.0,497.0 122.0,497.0 122.0,432.0 80.0,432.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-27&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-27 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-27 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 464.5}"></polygon>
-            <text x="101.0" y="464.5" fill="#000080" data-cx="101.0" data-cy="464.5">2-3-27</text>
-        </g>
-    
-        <g>
-            <polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-21" points="884.0,361.0 884.0,590.0 907.0,590.0 910.0,593.0 910.0,617.0 974.0,617.0 974.0,277.0 885.0,277.0 885.0,307.0 929.0,307.0 932.0,310.0 932.0,358.0 929.0,361.0 884.0,361.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-21&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-21 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-21 CO2&quot;, &quot;_cx&quot;: 931.8640685978123, &quot;_cy&quot;: 453.86395866542074}"></polygon>
-            <text x="931.8640685978123" y="453.86395866542074" fill="#000080" data-cx="931.8640685978123" data-cy="453.86395866542074">2-2-21</text>
-        </g>
-    </g>
-                        <g id="fs-layer"></g>
-                        <!-- Dynamic Visual Anchor Dots -->
-                        <circle id="anchor-dot-sw" r="6" fill="limegreen" stroke="black" stroke-width="1.5" pointer-events="none" />
-                        <circle id="anchor-dot-center" r="6" fill="magenta" stroke="black" stroke-width="1.5" pointer-events="none" />
-                    </g>
-                </svg>
-            </div>
-        </div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>US-SVL-HMBLT2-2 Debugger</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/polygon-clipping@0.15.3/dist/polygon-clipping.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="all_alignments_data.js"></script>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background: #f0f0f0; }
+        #top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 50px; background: #222; color: white; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100; }
+        .view-btn { padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }
+        .view-btn.active { background: #0066ff; }
+        .view-btn:hover:not(.active) { background: #666; }
+        #main-content { display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }
+        #sidebar { width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }
+        #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
+        #svg-container:active { cursor: grabbing; }
+        #sidebar label.legend { display: block; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
+        .legend-bms { color: blue; }
+        .legend-fs { color: red; }
+        .shortcuts { font-size: 12px; color: #444; background: #f9f9f9; padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-top: 15px; }
+        .manual-align { margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; }
+        .manual-align h4 { margin: 0 0 5px 0; font-size: 14px; }
+        .manual-align .desc { font-size: 11px; color: #666; margin-bottom: 10px; line-height: 1.4; }
+        .manual-align label.adj-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }
+        .manual-align input[type="number"] { width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }
+        .btn-reset { margin-top: 10px; width: 100%; padding: 6px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s; }
+        .btn-reset:hover { background: #e0e0e0; }
+        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
+        .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+        .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
+        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .data-table tr:hover { background: #f1f1f1; }
+        .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
+        .data-table a:hover { text-decoration: underline; }
+        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+        #popup td { padding: 6px; border-bottom: 1px solid #eee; }
+        #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
         
-        <div id="popup"></div>
+        /* MAP FIX: Allow background panning and prevent child elements from blocking drags */
+        svg { width: 100%; height: 100%; display: block; pointer-events: all; }
+        text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
+        
+        .is-panning #zoom-group { pointer-events: none !important; }
+        
+        .bms-poly { fill: rgba(0, 85, 255, 0.3); stroke: blue; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+        .bms-poly:hover { fill: rgba(0, 85, 255, 0.6); stroke-width: 2.0; }
+        .fs-poly { fill: rgba(255, 0, 0, 0.2); stroke: red; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+        .fs-poly:hover { fill: rgba(255, 0, 0, 0.6); stroke-width: 2.0; }
+        .bms-poly.is-selected { fill: rgba(0, 85, 255, 0.7) !important; stroke-width: 2.5 !important; stroke: blue !important; }
+        .fs-poly.is-selected { fill: rgba(255, 0, 0, 0.7) !important; stroke-width: 2.5 !important; stroke: red !important; }
+    </style>
+</head>
+<body>
+    <div id="top-bar">
+        <strong style="margin-right: 30px; font-size: 18px; letter-spacing: 1px;">US-SVL-HMBLT2-2</strong>
+        <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
+        <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
+        <button id="btn-export-table" class="view-btn" onclick="exportTableXLSX()" style="display: none; background: #28a745; margin-left: auto;">📥 Export Current Mappings</button>
+    </div>
 
-        <div id="table-container">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Floor Scope Room</th>
-                        <th>Mapped BMS Zones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    
-                </tbody>
-            </table>
+    <div id="main-content">
+        <div id="sidebar">
+            <h3 style="margin-top: 0;">Layer Toggles</h3>
+            <label class="legend legend-bms"><input type="checkbox" id="toggle-bms" checked> Show BMS Zones</label>
+            <label class="legend legend-fs"><input type="checkbox" id="toggle-fs" checked> Show Floor Scope</label>
+            
+            <div class="manual-align">
+                <h4>Manual Alignment UI</h4>
+                <div class="desc">
+                    Adjust visually, then hit Regenerate to update overlaps.<br><br>
+                    <span style="color: limegreen; font-size: 14px;">●</span> Scale Anchor (Dynamic SW Corner)<br>
+                    <span style="color: magenta; font-size: 14px;">●</span> Rotate Anchor (Centroid)
+                </div>
+                <label class="adj-label" style="margin-top: 10px;">Translate X: <input type="number" id="adj-x" value="47.999" step="5"></label>
+                <label class="adj-label">Translate Y: <input type="number" id="adj-y" value="1249.875" step="5"></label>
+                <label class="adj-label">Scale (Aspect): <input type="number" id="adj-s" value="1.0" step="0.01"></label>
+                <label class="adj-label">Scale X: <input type="number" id="adj-sx" value="0.3694" step="0.01"></label>
+                <label class="adj-label">Scale Y: <input type="number" id="adj-sy" value="0.3681" step="0.01"></label>
+                <label class="adj-label">Rotate (°): <input type="number" id="adj-r" value="0.0" step="0.5"></label>
+                <button class="btn-reset" onclick="resetAlignment()">Reset Alignment</button>
+                
+                <button id="btn-regen" class="btn-reset" onclick="regenerateMappings()" style="background: #cce5ff; border-color: #b8daff; color: #004085; font-weight: bold; margin-top: 15px;">🔄 Regenerate Mappings</button>
+                
+                <button id="btn-save" class="btn-reset" onclick="saveAlignment()" style="background: #d4edda; border-color: #c3e6cb; color: #155724; font-weight: bold; margin-top: 15px;">💾 Save Current Alignment</button>
+                
+                <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #ccc;">
+                    <button class="btn-reset" onclick="downloadXLSX()" style="margin: 0; padding: 6px; font-size: 11px; background: #e2e3e5; color: #383d41; border-color: #d6d8db; font-weight: bold;">📥 Download Updated Alignments</button>
+                </div>
+            </div>
+
+            <div class="shortcuts">
+                <b>Interactions:</b><br>
+                🖱️ <b>Drag:</b> Pan Map<br>
+                🖱️ <b>Scroll:</b> Zoom Map<br>
+                🛑 <b>ALT + Click:</b> View FS Info<br>
+                🔷 <b>CTRL + Click:</b> View BMS Info
+            </div>
+            
+            <button class="btn-reset" onclick="resetZoom()" style="margin-top: 15px; font-weight: bold; background: #e0e0e0; border-color: #bbb;">⌂ Reset Map View</button>
         </div>
 
-        <script>
-            const fsCx = 50.0;
-            const fsCy = 50.0;
-            const allFsPts = [];
-            const buildingPrefix = "US-SVL-HMBLT2-2";
+        <div id="svg-container">
+            <svg id="map-svg" viewBox="-106.80000000000001 -106.80000000000001 1281.6 994.6">
+                <g id="zoom-group">
+                    <g id="bms-layer"><g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-1-0" data-feature-id="us-svl-hum244_vav_rh_2-3-1" points="35.0,28.0 130.0,123.0 231.0,123.0 231.0,28.0 35.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-1&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-1 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-1 CO2&quot;, &quot;_cx&quot;: 154.21773288439954, &quot;_cy&quot;: 70.4354657687991}"></polygon>
+<text x="154.21773288439954" y="70.4354657687991" fill="#000080" data-cx="154.21773288439954" data-cy="70.4354657687991">2-3-1</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-36-0" data-feature-id="us-svl-hum244_vav_rh_2-3-36" points="422.0,123.0 490.0,123.0 490.0,28.0 422.0,28.0 422.0,123.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-36&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;_cx&quot;: 360.14836559139786, &quot;_cy&quot;: 74.79064516129033}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-36-1" data-feature-id="us-svl-hum244_vav_rh_2-3-36" points="234.0,123.0 270.0,123.0 270.0,112.0 273.0,109.0 277.0,112.0 277.0,123.0 392.0,123.0 392.0,112.0 395.0,109.0 415.0,109.0 415.0,28.0 234.0,28.0 234.0,123.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-36&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-36 CO2&quot;, &quot;_cx&quot;: 360.14836559139786, &quot;_cy&quot;: 74.79064516129033}"></polygon>
+<text x="360.14836559139786" y="74.79064516129033" fill="#000080" data-cx="360.14836559139786" data-cy="74.79064516129033">2-3-36</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-37-0" data-feature-id="us-svl-hum244_vav_rh_2-2-37" points="682.0,28.0 682.0,163.0 801.0,163.0 801.0,126.0 804.0,123.0 851.0,123.0 851.0,28.0 682.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-37&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-37 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-37 CO2&quot;, &quot;_cx&quot;: 760.7918778068638, &quot;_cy&quot;: 90.94313023847835}"></polygon>
+<text x="760.7918778068638" y="90.94313023847835" fill="#000080" data-cx="760.7918778068638" data-cy="90.94313023847835">2-2-37</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-4-0" data-feature-id="us-svl-hum244_vav_rh_2-2-4" points="493.0,28.0 493.0,123.0 628.0,122.0 631.0,125.0 631.0,163.0 679.0,163.0 679.0,28.0 493.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-4&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-4 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-4 CO2&quot;, &quot;_cx&quot;: 592.799323909035, &quot;_cy&quot;: 81.97864167178857}"></polygon>
+<text x="592.799323909035" y="81.97864167178857" fill="#000080" data-cx="592.799323909035" data-cy="81.97864167178857">2-2-4</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-5-0" data-feature-id="us-svl-hum244_vav_rh_2-2-5" points="854.0,28.0 854.0,123.0 976.0,123.0 1065.0,29.0 1066.0,28.0 854.0,28.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-5&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-5 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-5 CO2&quot;, &quot;_cx&quot;: 939.5058050958761, &quot;_cy&quot;: 71.23530338849488}"></polygon>
+<text x="939.5058050958761" y="71.23530338849488" fill="#000080" data-cx="939.5058050958761" data-cy="71.23530338849488">2-2-5</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-6-0" data-feature-id="us-svl-hum244_vav_rh_2-2-6" points="979.0,124.0 979.0,274.0 1068.0,274.0 1068.0,30.0 979.0,124.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-6&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-6 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-6 CO2&quot;, &quot;_cx&quot;: 1027.0389170896785, &quot;_cy&quot;: 173.6311336717428}"></polygon>
+<text x="1027.0389170896785" y="173.6311336717428" fill="#000080" data-cx="1027.0389170896785" data-cy="173.6311336717428">2-2-6</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-7-0" data-feature-id="us-svl-hum244_vav_rh_2-2-7" points="977.0,277.0 977.0,503.0 1068.0,503.0 1068.0,277.0 977.0,277.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-7&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-7 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-7 CO2&quot;, &quot;_cx&quot;: 1022.5, &quot;_cy&quot;: 390.0}"></polygon>
+<text x="1022.5" y="390.0" fill="#000080" data-cx="1022.5" data-cy="390.0">2-2-7</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-8-0" data-feature-id="us-svl-hum244_vav_rh_2-2-8" points="977.0,506.0 977.0,685.0 998.0,706.0 1046.0,755.0 1068.0,778.0 1068.0,506.0 977.0,506.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-8&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-8 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-8 CO2&quot;, &quot;_cx&quot;: 1025.6316436026977, &quot;_cy&quot;: 620.1629447034226}"></polygon>
+<text x="1025.6316436026977" y="620.1629447034226" fill="#000080" data-cx="1025.6316436026977" data-cy="620.1629447034226">2-2-8</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-9-0" data-feature-id="us-svl-hum244_vav_rh_2-2-9" points="825.0,686.0 825.0,781.0 1067.0,781.0 1045.0,759.0 997.0,710.0 974.0,686.0 825.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-9&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-9 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-9 CO2&quot;, &quot;_cx&quot;: 924.4153990002518, &quot;_cy&quot;: 737.2731326644371}"></polygon>
+<text x="924.4153990002518" y="737.2731326644371" fill="#000080" data-cx="924.4153990002518" data-cy="737.2731326644371">2-2-9</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-38-0" data-feature-id="us-svl-hum244_vav_rh_2-2-38" points="599.0,686.0 599.0,781.0 822.0,781.0 822.0,686.0 599.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-38&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-38 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-38 CO2&quot;, &quot;_cx&quot;: 710.5, &quot;_cy&quot;: 733.5}"></polygon>
+<text x="710.5" y="733.5" fill="#000080" data-cx="710.5" data-cy="733.5">2-2-38</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-39-0" data-feature-id="us-svl-hum244_vav_rh_2-3-39" points="317.0,686.0 317.0,781.0 596.0,781.0 596.0,686.0 317.0,686.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-39&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-39 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-39 CO2&quot;, &quot;_cx&quot;: 456.5, &quot;_cy&quot;: 733.5}"></polygon>
+<text x="456.5" y="733.5" fill="#000080" data-cx="456.5" data-cy="733.5">2-3-39</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-23-0" data-feature-id="us-svl-hum244_vav_rh_2-2-23" points="793.0,593.0 793.0,679.0 907.0,679.0 907.0,593.0 857.0,593.0 854.0,597.0 818.0,597.0 815.0,593.0 793.0,593.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-23&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-23 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-23 CO2&quot;, &quot;_cx&quot;: 850.226368159204, &quot;_cy&quot;: 636.6637645107794}"></polygon>
+<text x="850.226368159204" y="636.6637645107794" fill="#000080" data-cx="850.226368159204" data-cy="636.6637645107794">2-2-23</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-22-0" data-feature-id="us-svl-hum244_vav_rh_2-2-22" points="914.0,624.0 914.0,679.0 970.0,679.0 970.0,624.0 914.0,624.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-22&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-22 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-22 CO2&quot;, &quot;_cx&quot;: 942.0, &quot;_cy&quot;: 651.5}"></polygon>
+<text x="942.0" y="651.5" fill="#000080" data-cx="942.0" data-cy="651.5">2-2-22</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-43-0" data-feature-id="us-svl-hum244_vav_rh_2-2-43" points="599.0,683.0 786.0,683.0 786.0,597.0 599.0,597.0 599.0,683.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-43&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;_cx&quot;: 693.8331951497564, &quot;_cy&quot;: 574.3401388744948}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-43-1" data-feature-id="us-svl-hum244_vav_rh_2-2-43" points="667.0,270.0 734.0,270.0 734.0,222.0 667.0,222.0 667.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-43&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-43 CO2&quot;, &quot;_cx&quot;: 693.8331951497564, &quot;_cy&quot;: 574.3401388744948}"></polygon>
+<text x="693.8331951497564" y="574.3401388744948" fill="#000080" data-cx="693.8331951497564" data-cy="574.3401388744948">2-2-43</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-41-0" data-feature-id="us-svl-hum244_vav_rh_2-3-41" points="391.0,597.0 391.0,683.0 596.0,683.0 596.0,597.0 564.0,597.0 564.0,641.0 561.0,644.0 504.0,644.0 501.0,641.0 501.0,597.0 391.0,597.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-41&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-41 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-41 CO2&quot;, &quot;_cx&quot;: 485.6564245810056, &quot;_cy&quot;: 643.9355838670118}"></polygon>
+<text x="485.6564245810056" y="643.9355838670118" fill="#000080" data-cx="485.6564245810056" data-cy="643.9355838670118">2-3-41</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-3-0" data-feature-id="us-svl-hum244_vav_rh_2-3-3" points="508.0,597.0 508.0,637.0 557.0,637.0 557.0,597.0 508.0,597.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-3&quot;, &quot;Data Name&quot;: &quot;VAV RH 02-3-3 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 02-3-3 CO2&quot;, &quot;_cx&quot;: 532.5, &quot;_cy&quot;: 617.0}"></polygon>
+<text x="532.5" y="617.0" fill="#000080" data-cx="532.5" data-cy="617.0">2-3-3</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-24-0" data-feature-id="us-svl-hum244_vav_rh_2-3-24" points="317.0,683.0 388.0,683.0 388.0,597.0 317.0,597.0 317.0,683.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-24&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;_cx&quot;: 291.4259870509077, &quot;_cy&quot;: 637.9568363590199}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-24-1" data-feature-id="us-svl-hum244_vav_rh_2-3-24" points="196.0,679.0 310.0,679.0 310.0,593.0 288.0,593.0 285.0,597.0 249.0,597.0 246.0,593.0 196.0,593.0 196.0,679.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-24&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-24 CO2&quot;, &quot;_cx&quot;: 291.4259870509077, &quot;_cy&quot;: 637.9568363590199}"></polygon>
+<text x="291.4259870509077" y="637.9568363590199" fill="#000080" data-cx="291.4259870509077" data-cy="637.9568363590199">2-3-24</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-25-0" data-feature-id="us-svl-hum244_vav_rh_2-3-25" points="133.0,624.0 133.0,679.0 189.0,679.0 189.0,624.0 133.0,624.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-25&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-25 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-25 CO2&quot;, &quot;_cx&quot;: 161.0, &quot;_cy&quot;: 651.5}"></polygon>
+<text x="161.0" y="651.5" fill="#000080" data-cx="161.0" data-cy="651.5">2-3-25</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-11-0" data-feature-id="us-svl-hum244_vav_rh_2-3-11" points="35.0,781.0 314.0,781.0 314.0,686.0 128.0,686.0 105.0,709.0 57.0,758.0 35.0,781.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-11&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-11 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-11 CO2&quot;, &quot;_cx&quot;: 196.01219668376763, &quot;_cy&quot;: 736.6623273894276}"></polygon>
+<text x="196.01219668376763" y="736.6623273894276" fill="#000080" data-cx="196.01219668376763" data-cy="736.6623273894276">2-3-11</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-12-0" data-feature-id="us-svl-hum244_vav_rh_2-3-12" points="33.0,504.0 33.0,779.0 54.0,758.0 102.0,709.0 126.0,684.0 126.0,504.0 33.0,504.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-12&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-12 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-12 CO2&quot;, &quot;_cx&quot;: 76.2685637431868, &quot;_cy&quot;: 619.5780420471438}"></polygon>
+<text x="76.2685637431868" y="619.5780420471438" fill="#000080" data-cx="76.2685637431868" data-cy="619.5780420471438">2-3-12</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-2-0" data-feature-id="us-svl-hum244_vav_rh_2-3-2" points="33.0,339.0 33.0,497.0 73.0,497.0 73.0,339.0 33.0,339.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-2&quot;, &quot;Data Name&quot;: &quot;VAV RH 02-3-2 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 02-3-2 CO2&quot;, &quot;_cx&quot;: 53.0, &quot;_cy&quot;: 418.0}"></polygon>
+<text x="53.0" y="418.0" fill="#000080" data-cx="53.0" data-cy="418.0">2-3-2</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-29-0" data-feature-id="us-svl-hum244_vav_rh_2-3-29" points="80.0,314.0 80.0,366.0 122.0,366.0 122.0,314.0 80.0,314.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-29&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-29 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-29 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 340.0}"></polygon>
+<text x="101.0" y="340.0" fill="#000080" data-cx="101.0" data-cy="340.0">2-3-29</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-28-0" data-feature-id="us-svl-hum244_vav_rh_2-3-28" points="80.0,373.0 80.0,425.0 122.0,425.0 122.0,373.0 80.0,373.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-28&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-28 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-28 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 399.0}"></polygon>
+<text x="101.0" y="399.0" fill="#000080" data-cx="101.0" data-cy="399.0">2-3-28</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-33-0" data-feature-id="us-svl-hum244_vav_rh_2-1-33" points="320.0,384.0 320.0,566.0 408.0,566.0 408.0,476.0 402.0,476.0 399.0,473.0 399.0,384.0 320.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-33&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-33 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-33 CO2&quot;, &quot;_cx&quot;: 361.85789040645057, &quot;_cy&quot;: 477.4525259173935}"></polygon>
+<text x="361.85789040645057" y="477.4525259173935" fill="#000080" data-cx="361.85789040645057" data-cy="477.4525259173935">2-1-33</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-31-0" data-feature-id="us-svl-hum244_vav_rh_2-1-31" points="402.0,384.0 402.0,473.0 408.0,473.0 411.0,476.0 411.0,566.0 501.0,566.0 501.0,384.0 402.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-31&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-31 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-31 CO2&quot;, &quot;_cx&quot;: 453.68080649384655, &quot;_cy&quot;: 472.83241686305314}"></polygon>
+<text x="453.68080649384655" y="472.83241686305314" fill="#000080" data-cx="453.68080649384655" data-cy="472.83241686305314">2-1-31</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-30-0" data-feature-id="us-svl-hum244_vav_rh_2-1-30" points="320.0,303.0 320.0,381.0 501.0,381.0 501.0,303.0 320.0,303.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-30&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-30 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-30 CO2&quot;, &quot;_cx&quot;: 410.5, &quot;_cy&quot;: 342.0}"></polygon>
+<text x="410.5" y="342.0" fill="#000080" data-cx="410.5" data-cy="342.0">2-1-30</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-32-0" data-feature-id="us-svl-hum244_vav_rh_2-1-32" points="575.0,303.0 575.0,381.0 783.0,381.0 783.0,303.0 575.0,303.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-32&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-32 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-32 CO2&quot;, &quot;_cx&quot;: 679.0, &quot;_cy&quot;: 342.0}"></polygon>
+<text x="679.0" y="342.0" fill="#000080" data-cx="679.0" data-cy="342.0">2-1-32</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-34-0" data-feature-id="us-svl-hum244_vav_rh_2-1-34" points="575.0,384.0 575.0,566.0 678.0,566.0 678.0,384.0 575.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-34&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-34 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-34 CO2&quot;, &quot;_cx&quot;: 626.5, &quot;_cy&quot;: 475.0}"></polygon>
+<text x="626.5" y="475.0" fill="#000080" data-cx="626.5" data-cy="475.0">2-1-34</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-1-35-0" data-feature-id="us-svl-hum244_vav_rh_2-1-35" points="681.0,384.0 681.0,566.0 783.0,566.0 783.0,384.0 681.0,384.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-1-35&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-1-35 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-1-35 CO2&quot;, &quot;_cx&quot;: 732.0, &quot;_cy&quot;: 475.0}"></polygon>
+<text x="732.0" y="475.0" fill="#000080" data-cx="732.0" data-cy="475.0">2-1-35</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-20-0" data-feature-id="us-svl-hum244_vav_rh_2-2-20" points="884.0,314.0 884.0,354.0 925.0,354.0 925.0,314.0 884.0,314.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-20&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-20 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-20 CO2&quot;, &quot;_cx&quot;: 904.5, &quot;_cy&quot;: 334.0}"></polygon>
+<text x="904.5" y="334.0" fill="#000080" data-cx="904.5" data-cy="334.0">2-2-20</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-19-0" data-feature-id="us-svl-hum244_vav_rh_2-2-19" points="929.0,270.0 972.0,270.0 972.0,248.0 929.0,248.0 929.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-19&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;_cx&quot;: 919.0208195637806, &quot;_cy&quot;: 259.1873760740251}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-19-1" data-feature-id="us-svl-hum244_vav_rh_2-2-19" points="853.0,270.0 880.0,270.0 880.0,249.0 853.0,249.0 853.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-19&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-19 CO2&quot;, &quot;_cx&quot;: 919.0208195637806, &quot;_cy&quot;: 259.1873760740251}"></polygon>
+<text x="919.0208195637806" y="259.1873760740251" fill="#000080" data-cx="919.0208195637806" data-cy="259.1873760740251">2-2-19</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_tf_2-4-0" data-feature-id="us-svl-hum244_tf_2-4" points="929.0,218.0 929.0,241.0 972.0,241.0 972.0,188.0 934.0,188.0 934.0,215.0 931.0,218.0 929.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-4&quot;, &quot;Data Name&quot;: &quot;TF 2-4&quot;, &quot;Text Label&quot;: &quot;TF 2-4&quot;, &quot;_cx&quot;: 951.798921959222, &quot;_cy&quot;: 215.31380360909304}"></polygon>
+<text x="951.798921959222" y="215.31380360909304" fill="#000080" data-cx="951.798921959222" data-cy="215.31380360909304">2-4</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_tf_2-2-0" data-feature-id="us-svl-hum244_tf_2-2" points="853.0,218.0 853.0,242.0 880.0,242.0 880.0,218.0 853.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-2&quot;, &quot;Data Name&quot;: &quot;TF 2-2&quot;, &quot;Text Label&quot;: &quot;TF 2-2&quot;, &quot;_cx&quot;: 866.5, &quot;_cy&quot;: 230.0}"></polygon>
+<text x="866.5" y="230.0" fill="#000080" data-cx="866.5" data-cy="230.0">2-2</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-13-0" data-feature-id="us-svl-hum244_vav_rh_2-3-13" points="33.0,30.0 33.0,336.0 73.0,336.0 73.0,223.0 60.0,223.0 57.0,220.0 57.0,126.0 60.0,123.0 126.0,123.0 33.0,30.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-13&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-13 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-13 CO2&quot;, &quot;_cx&quot;: 55.52494779401964, &quot;_cy&quot;: 184.64930910383436}"></polygon>
+<text x="55.52494779401964" y="184.64930910383436" fill="#000080" data-cx="55.52494779401964" data-cy="184.64930910383436">2-3-13</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-14-0" data-feature-id="us-svl-hum244_vav_rh_2-3-14" points="64.0,130.0 64.0,216.0 122.0,216.0 122.0,130.0 64.0,130.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-14&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-14 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-14 CO2&quot;, &quot;_cx&quot;: 93.0, &quot;_cy&quot;: 173.0}"></polygon>
+<text x="93.0" y="173.0" fill="#000080" data-cx="93.0" data-cy="173.0">2-3-14</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-15-0" data-feature-id="us-svl-hum244_vav_rh_2-3-15" points="129.0,270.0 168.0,270.0 168.0,247.0 129.0,247.0 129.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-15&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;_cx&quot;: 115.84064785788924, &quot;_cy&quot;: 250.24921630094045}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-15-1" data-feature-id="us-svl-hum244_vav_rh_2-3-15" points="80.0,270.0 122.0,270.0 122.0,223.0 80.0,223.0 80.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-15&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-15 CO2&quot;, &quot;_cx&quot;: 115.84064785788924, &quot;_cy&quot;: 250.24921630094045}"></polygon>
+<text x="115.84064785788924" y="250.24921630094045" fill="#000080" data-cx="115.84064785788924" data-cy="250.24921630094045">2-3-15</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_tf_2-3-0" data-feature-id="us-svl-hum244_tf_2-3" points="129.0,190.0 129.0,240.0 168.0,240.0 168.0,190.0 129.0,190.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-3&quot;, &quot;Data Name&quot;: &quot;TF 2-3&quot;, &quot;Text Label&quot;: &quot;TF 2-3&quot;, &quot;_cx&quot;: 148.5, &quot;_cy&quot;: 215.0}"></polygon>
+<text x="148.5" y="215.0" fill="#000080" data-cx="148.5" data-cy="215.0">2-3</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_tf_2-1-0" data-feature-id="us-svl-hum244_tf_2-1" points="221.0,218.0 221.0,243.0 248.0,243.0 248.0,218.0 221.0,218.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_tf_2-1&quot;, &quot;Data Name&quot;: &quot;TF 2-1&quot;, &quot;Text Label&quot;: &quot;TF 2-1&quot;, &quot;_cx&quot;: 234.5, &quot;_cy&quot;: 230.5}"></polygon>
+<text x="234.5" y="230.5" fill="#000080" data-cx="234.5" data-cy="230.5">2-1</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16-0" data-feature-id="us-svl-hum244_vav_rh_2-3-16" points="436.0,245.0 406.0,245.0 406.0,270.0 436.0,270.0 436.0,245.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 342.22908366533864, &quot;_cy&quot;: 257.8585657370518}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16-1" data-feature-id="us-svl-hum244_vav_rh_2-3-16" points="369.0,245.0 369.0,270.0 399.0,270.0 399.0,245.0 369.0,245.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 342.22908366533864, &quot;_cy&quot;: 257.8585657370518}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16-2" data-feature-id="us-svl-hum244_vav_rh_2-3-16" points="362.0,270.0 362.0,245.0 332.0,245.0 332.0,270.0 362.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 342.22908366533864, &quot;_cy&quot;: 257.8585657370518}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16-3" data-feature-id="us-svl-hum244_vav_rh_2-3-16" points="325.0,270.0 325.0,245.0 286.0,245.0 286.0,270.0 325.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 342.22908366533864, &quot;_cy&quot;: 257.8585657370518}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-16-4" data-feature-id="us-svl-hum244_vav_rh_2-3-16" points="221.0,250.0 221.0,270.0 248.0,270.0 248.0,250.0 221.0,250.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-16&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-16 CO2&quot;, &quot;_cx&quot;: 342.22908366533864, &quot;_cy&quot;: 257.8585657370518}"></polygon>
+<text x="342.22908366533864" y="257.8585657370518" fill="#000080" data-cx="342.22908366533864" data-cy="257.8585657370518">2-3-16</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-18-0" data-feature-id="us-svl-hum244_vav_rh_2-2-18" points="667.0,170.0 667.0,215.0 738.0,215.0 741.0,218.0 741.0,220.0 799.0,220.0 799.0,200.0 802.0,197.0 816.0,197.0 816.0,170.0 761.0,170.0 761.0,196.0 758.0,199.0 754.0,196.0 754.0,170.0 730.0,170.0 730.0,196.0 727.0,199.0 723.0,196.0 723.0,170.0 698.0,170.0 698.0,196.0 695.0,199.0 691.0,196.0 691.0,170.0 667.0,170.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-18&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-18 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-18 CO2&quot;, &quot;_cx&quot;: 741.0384772485908, &quot;_cy&quot;: 193.85524058491953}"></polygon>
+<text x="741.0384772485908" y="193.85524058491953" fill="#000080" data-cx="741.0384772485908" data-cy="193.85524058491953">2-2-18</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_fc_2_1_co_2-2-40-0" data-feature-id="us-svl-hum244_fc_2_1_co_2-2-40" points="741.0,227.0 741.0,270.0 816.0,270.0 816.0,227.0 741.0,227.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_fc_2_1_co_2-2-40&quot;, &quot;Data Name&quot;: &quot;IDF FC 2.1 &amp;amp; CO 2-2-40&quot;, &quot;Text Label&quot;: &quot;IDF FC 2.1 &amp;amp; CO 2-2-40&quot;, &quot;_cx&quot;: 778.5, &quot;_cy&quot;: 248.5}"></polygon>
+<text x="778.5" y="248.5" fill="#000080" data-cx="778.5" data-cy="248.5">2-2-40</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-17-0" data-feature-id="us-svl-hum244_vav_rh_2-2-17" points="660.0,235.0 660.0,170.0 604.0,170.0 604.0,235.0 660.0,235.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-17&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;_cx&quot;: 622.931002403287, &quot;_cy&quot;: 219.09682921156679}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-17-1" data-feature-id="us-svl-hum244_vav_rh_2-2-17" points="660.0,242.0 599.0,242.0 599.0,270.0 660.0,270.0 660.0,242.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-17&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;_cx&quot;: 622.931002403287, &quot;_cy&quot;: 219.09682921156679}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-17-2" data-feature-id="us-svl-hum244_vav_rh_2-2-17" points="597.0,235.0 597.0,195.0 577.0,195.0 577.0,205.0 574.0,208.0 566.0,208.0 566.0,235.0 597.0,235.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-17&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-17 CO2&quot;, &quot;_cx&quot;: 622.931002403287, &quot;_cy&quot;: 219.09682921156679}"></polygon>
+<text x="622.931002403287" y="219.09682921156679" fill="#000080" data-cx="622.931002403287" data-cy="219.09682921156679">2-2-17</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-42-0" data-feature-id="us-svl-hum244_vav_rh_2-3-42" points="480.0,270.0 531.0,270.0 531.0,231.0 480.0,231.0 480.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-42&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;_cx&quot;: 492.4934282584885, &quot;_cy&quot;: 252.41675794085432}"></polygon>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-42-1" data-feature-id="us-svl-hum244_vav_rh_2-3-42" points="443.0,270.0 473.0,270.0 473.0,245.0 443.0,245.0 443.0,270.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-42&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-42 CO2&quot;, &quot;_cx&quot;: 492.4934282584885, &quot;_cy&quot;: 252.41675794085432}"></polygon>
+<text x="492.4934282584885" y="252.41675794085432" fill="#000080" data-cx="492.4934282584885" data-cy="252.41675794085432">2-3-42</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-26-0" data-feature-id="us-svl-hum244_vav_rh_2-3-26" points="129.0,311.0 129.0,617.0 193.0,617.0 193.0,593.0 196.0,590.0 218.0,590.0 218.0,311.0 129.0,311.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-26&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-26 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-26 CO2&quot;, &quot;_cx&quot;: 172.69032695239707, &quot;_cy&quot;: 460.4767067592749}"></polygon>
+<text x="172.69032695239707" y="460.4767067592749" fill="#000080" data-cx="172.69032695239707" data-cy="460.4767067592749">2-3-26</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-3-27-0" data-feature-id="us-svl-hum244_vav_rh_2-3-27" points="80.0,432.0 80.0,497.0 122.0,497.0 122.0,432.0 80.0,432.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-3-27&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-3-27 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-3-27 CO2&quot;, &quot;_cx&quot;: 101.0, &quot;_cy&quot;: 464.5}"></polygon>
+<text x="101.0" y="464.5" fill="#000080" data-cx="101.0" data-cy="464.5">2-3-27</text>
+</g>
+<g>
+<polygon id="bms-poly-us-svl-hum244_vav_rh_2-2-21-0" data-feature-id="us-svl-hum244_vav_rh_2-2-21" points="884.0,361.0 884.0,590.0 907.0,590.0 910.0,593.0 910.0,617.0 974.0,617.0 974.0,277.0 885.0,277.0 885.0,307.0 929.0,307.0 932.0,310.0 932.0,358.0 929.0,361.0 884.0,361.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-svl-hum244_vav_rh_2-2-21&quot;, &quot;Data Name&quot;: &quot;VAV RH 2-2-21 CO2&quot;, &quot;Text Label&quot;: &quot;VAV RH 2-2-21 CO2&quot;, &quot;_cx&quot;: 931.8640685978123, &quot;_cy&quot;: 453.86395866542074}"></polygon>
+<text x="931.8640685978123" y="453.86395866542074" fill="#000080" data-cx="931.8640685978123" data-cy="453.86395866542074">2-2-21</text>
+</g></g>
+                    <g id="fs-layer"></g>
+                    <!-- Dynamic Visual Anchor Dots -->
+                    <circle id="anchor-dot-sw" r="6" fill="limegreen" stroke="black" stroke-width="1.5" pointer-events="none" />
+                    <circle id="anchor-dot-center" r="6" fill="magenta" stroke="black" stroke-width="1.5" pointer-events="none" />
+                </g>
+            </svg>
+        </div>
+    </div>
+    
+    <div id="popup"></div>
 
-            function updateSavedCount() {
-                const saved = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
-                document.getElementById('saved-count').textContent = 'Manual Saves: ' + Object.keys(saved).length;
+    <div id="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Floor Scope Room</th>
+                    <th>Mapped BMS Zones</th>
+                </tr>
+            </thead>
+            <tbody>
+                
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        const fsCx = 50.0;
+        const fsCy = 50.0;
+        const allFsPts = [];
+        const buildingPrefix = "US-SVL-HMBLT2-2";
+        
+        const initialMapping = {};
+        let currentMapping = initialMapping;
+
+        function exportTableXLSX() {
+            if (typeof XLSX === 'undefined') {
+                alert("SheetJS library failed to load. Please check your internet connection.");
+                return;
             }
-
-            function saveAlignment() {
-                const tx = document.getElementById('adj-x').value;
-                const ty = document.getElementById('adj-y').value;
-                const s = document.getElementById('adj-s').value;
-                const sx = document.getElementById('adj-sx').value;
-                const sy = document.getElementById('adj-sy').value;
-                const r = document.getElementById('adj-r').value;
-
-                const alignmentData = {
-                    floor_name: buildingPrefix,
-                    translate_x: parseFloat(tx),
-                    translate_y: parseFloat(ty),
-                    scale_aspect: parseFloat(s),
-                    scale_x: parseFloat(sx),
-                    scale_y: parseFloat(sy),
-                    rotate: parseFloat(r)
-                };
-
-                let saved = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
-                saved[buildingPrefix] = alignmentData;
-                localStorage.setItem('saved_floor_alignments', JSON.stringify(saved));
+            
+            let rows = [["space_id", "equipment_name", "floor"]];
+            
+            const parts = buildingPrefix.split(/[-_]/);
+            const floorVal = parts.length > 0 ? parts[parts.length - 1] : "";
+            
+            const idParts = buildingPrefix.split('-');
+            const sitePrefix = idParts.length >= 2 ? idParts[0] + "-" + idParts[1] : buildingPrefix;
+            
+            for (let fsId of Object.keys(currentMapping).sort()) {
+                let mappedZones = currentMapping[fsId];
+                if (mappedZones.length === 1 && mappedZones[0] === "Not Served") continue;
                 
-                updateSavedCount();
-                
-                const btn = document.getElementById('btn-save');
-                const oldText = btn.textContent;
-                btn.textContent = "✅ Saved!";
-                setTimeout(() => { btn.textContent = oldText; }, 1500);
-            }
-
-            function downloadXLSX(mode) {
-                if (typeof XLSX === 'undefined') {
-                    alert("SheetJS library failed to load. Please check your internet connection.");
-                    return;
+                let shortFsId = fsId;
+                if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
+                    shortFsId = fsId.substring(buildingPrefix.length + 1);
                 }
                 
-                let finalData = {};
-                const savedManual = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+                let spaceId = shortFsId;
+                if (!spaceId.startsWith(sitePrefix)) {
+                    spaceId = buildingPrefix + "-" + shortFsId;
+                }
                 
-                if (mode === 'all') {
-                    if (typeof ALL_ALIGNMENTS !== 'undefined') {
-                        finalData = JSON.parse(JSON.stringify(ALL_ALIGNMENTS));
-                    } else {
-                        alert("Warning: Base auto-alignments file not found. Exporting only manual alignments.");
+                mappedZones.forEach(eq => {
+                    if (eq && eq !== "Not Served") {
+                        rows.push([spaceId, eq, floorVal]);
                     }
-                    
-                    for (const key in savedManual) {
-                        finalData[key] = savedManual[key];
-                    }
-                } else {
-                    finalData = savedManual;
-                }
-
-                const rows = Object.values(finalData);
-                
-                if (rows.length === 0) {
-                    alert("No saved alignments to download yet!");
-                    return;
-                }
-
-                const worksheet = XLSX.utils.json_to_sheet(rows, { 
-                    header: ["floor_name", "translate_x", "translate_y", "scale_aspect", "scale_x", "scale_y", "rotate"] 
                 });
-                
-                const workbook = XLSX.utils.book_new();
-                XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
-                
-                const filename = mode === 'all' ? "all_alignments.xlsx" : "manual_alignments.xlsx";
-                XLSX.writeFile(workbook, filename);
+            }
+            
+            if (rows.length === 1) {
+                alert("No valid mappings to export.");
+                return;
+            }
+            
+            const worksheet = XLSX.utils.aoa_to_sheet(rows);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "PLX Export");
+            XLSX.writeFile(workbook, buildingPrefix + "_Mappings.xlsx");
+        }
+
+        function saveAlignment() {
+            const tx = document.getElementById('adj-x').value;
+            const ty = document.getElementById('adj-y').value;
+            const s = document.getElementById('adj-s').value;
+            const sx = document.getElementById('adj-sx').value;
+            const sy = document.getElementById('adj-sy').value;
+            const r = document.getElementById('adj-r').value;
+
+            const alignmentData = {
+                floor_name: buildingPrefix,
+                translate_x: parseFloat(tx),
+                translate_y: parseFloat(ty),
+                scale_aspect: parseFloat(s),
+                scale_x: parseFloat(sx),
+                scale_y: parseFloat(sy),
+                rotate: parseFloat(r)
+            };
+
+            let saved = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+            saved[buildingPrefix] = alignmentData;
+            localStorage.setItem('saved_floor_alignments', JSON.stringify(saved));
+            
+            const btn = document.getElementById('btn-save');
+            const oldText = btn.textContent;
+            btn.textContent = "✅ Saved!";
+            setTimeout(() => { btn.textContent = oldText; }, 1500);
+        }
+
+        function downloadXLSX() {
+            if (typeof XLSX === 'undefined') {
+                alert("SheetJS library failed to load. Please check your internet connection.");
+                return;
+            }
+            
+            let finalData = {};
+            const savedManual = JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+            
+            if (typeof ALL_ALIGNMENTS !== 'undefined') {
+                finalData = JSON.parse(JSON.stringify(ALL_ALIGNMENTS));
+            } else {
+                alert("Warning: Base auto-alignments file not found. Exporting only manual alignments.");
+            }
+            
+            for (const key in savedManual) {
+                finalData[key] = savedManual[key];
             }
 
-            document.addEventListener("DOMContentLoaded", updateSavedCount);
-
-            let lastS = 1.0, lastSx = 0.3694, lastSy = 0.3681, lastR = 0.0;
-            let autoAdjusting = false;
-
-            function getTransformMetrics(s, sx, sy, r, tx, ty) {
-                const totalSx = s * sx;
-                const totalSy = s * sy;
-                
-                const rad = r * Math.PI / 180;
-                const cosR = Math.cos(rad);
-                const sinR = Math.sin(rad);
-
-                let rotMinX = Infinity, rotMaxX = -Infinity;
-                let rotMinY = Infinity, rotMaxY = -Infinity;
-
-                for (let i = 0; i < allFsPts.length; i++) {
-                    let px = allFsPts[i][0];
-                    let py = allFsPts[i][1];
-                    let nx = fsCx + (px - fsCx) * cosR - (py - fsCy) * sinR;
-                    let ny = fsCy + (px - fsCx) * sinR + (py - fsCy) * cosR;
-                    if (nx < rotMinX) rotMinX = nx;
-                    if (nx > rotMaxX) rotMaxX = nx;
-                    if (ny < rotMinY) rotMinY = ny;
-                    if (ny > rotMaxY) rotMaxY = ny;
-                }
-
-                const anchorX = rotMinX; 
-                const anchorY = rotMaxY; 
-                
-                const scaledCx = anchorX + (fsCx - anchorX) * totalSx;
-                const scaledCy = anchorY + (fsCy - anchorY) * totalSy;
-
-                let anc_vis_x = anchorX + tx;
-                let anc_vis_y = anchorY - ty;
-
-                let c_vis_x = scaledCx + tx;
-                let c_vis_y = scaledCy - ty;
-
-                return { anc_vis_x, anc_vis_y, c_vis_x, c_vis_y, anchorX, anchorY };
+            const rows = Object.values(finalData);
+            
+            if (rows.length === 0) {
+                alert("No saved alignments to download yet!");
+                return;
             }
 
-            function updateTransform(event) {
-                if (autoAdjusting) return;
-
-                const s = parseFloat(document.getElementById('adj-s').value) || 1;
-                const sx = parseFloat(document.getElementById('adj-sx').value) || 1;
-                const sy = parseFloat(document.getElementById('adj-sy').value) || 1;
-                const r = parseFloat(document.getElementById('adj-r').value) || 0;
-                let inputTx = parseFloat(document.getElementById('adj-x').value) || 0;
-                let inputTy = parseFloat(document.getElementById('adj-y').value) || 0;
-
-                let tx = inputTx;
-                let ty = inputTy;
-
-                if (event && event.target) {
-                    const elId = event.target.id;
-                    const oldMetrics = getTransformMetrics(lastS, lastSx, lastSy, lastR, tx, ty);
-                    const newMetrics = getTransformMetrics(s, sx, sy, r, tx, ty);
-
-                    let deltaTx = 0;
-                    let deltaTy = 0;
-
-                    if (elId === 'adj-s' || elId === 'adj-sx' || elId === 'adj-sy') {
-                        deltaTx = oldMetrics.anc_vis_x - newMetrics.anc_vis_x;
-                        deltaTy = -(oldMetrics.anc_vis_y - newMetrics.anc_vis_y);
-                    } else if (elId === 'adj-r') {
-                        deltaTx = oldMetrics.c_vis_x - newMetrics.c_vis_x;
-                        deltaTy = -(oldMetrics.c_vis_y - newMetrics.c_vis_y);
-                    }
-
-                    if (Math.abs(deltaTx) > 0.001 || Math.abs(deltaTy) > 0.001) {
-                        tx += deltaTx;
-                        ty += deltaTy;
-                        
-                        inputTx = tx;
-                        inputTy = ty;
-
-                        autoAdjusting = true;
-                        document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
-                        document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
-                        autoAdjusting = false;
-                    }
-                }
-
-                lastS = s;
-                lastSx = sx;
-                lastSy = sy;
-                lastR = r;
-
-                const totalSx = s * sx;
-                const totalSy = s * sy;
-                
-                const metrics = getTransformMetrics(s, sx, sy, r, tx, ty);
-
-                const tTranslate = `translate(${tx}, ${-ty})`;
-                const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
-                const tRotate = `rotate(${r}, ${fsCx}, ${fsCy})`;
-
-                document.getElementById('fs-layer').setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
-                
-                const dotSw = document.getElementById('anchor-dot-sw');
-                if (dotSw) {
-                    dotSw.setAttribute('cx', metrics.anc_vis_x);
-                    dotSw.setAttribute('cy', metrics.anc_vis_y);
-                }
-                const dotCenter = document.getElementById('anchor-dot-center');
-                if (dotCenter) {
-                    dotCenter.setAttribute('cx', metrics.c_vis_x);
-                    dotCenter.setAttribute('cy', metrics.c_vis_y);
-                }
-                
-                if (totalSx !== 0 && totalSy !== 0) {
-                    const invSx = 1 / totalSx;
-                    const invSy = 1 / totalSy;
-                    const texts = document.querySelectorAll('#fs-layer text');
-                    texts.forEach(t => {
-                        const cx = parseFloat(t.getAttribute('data-cx'));
-                        const cy = parseFloat(t.getAttribute('data-cy'));
-                        t.setAttribute('transform', `translate(${cx}, ${cy}) rotate(${-r}) scale(${invSx}, ${invSy}) translate(${-cx}, ${-cy})`);
-                    });
-                }
-            }
-
-            function resetAlignment() {
-                autoAdjusting = true;
-                document.getElementById('adj-x').value = 47.999;
-                document.getElementById('adj-y').value = 1249.875;
-                document.getElementById('adj-s').value = 1.0;
-                document.getElementById('adj-sx').value = 0.3694;
-                document.getElementById('adj-sy').value = 0.3681;
-                document.getElementById('adj-r').value = 0.0;
-                autoAdjusting = false;
-                
-                lastS = 1.0; lastSx = 0.3694; lastSy = 0.3681; lastR = 0.0;
-                updateTransform();
-            }
-
-            ['adj-x', 'adj-y', 'adj-s', 'adj-sx', 'adj-sy', 'adj-r'].forEach(id => {
-                document.getElementById(id).addEventListener('input', updateTransform);
+            const worksheet = XLSX.utils.json_to_sheet(rows, { 
+                header: ["floor_name", "translate_x", "translate_y", "scale_aspect", "scale_x", "scale_y", "rotate"] 
             });
             
-            updateTransform();
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
+            
+            XLSX.writeFile(workbook, "all_alignments.xlsx");
+        }
 
-            function getShoelaceArea(ring) {
-                let area = 0;
-                for (let i = 0, n = ring.length; i < n - 1; i++) {
-                    area += ring[i][0] * ring[i+1][1] - ring[i+1][0] * ring[i][1];
+        let lastS = 1.0, lastSx = 0.3694, lastSy = 0.3681, lastR = 0.0;
+        let autoAdjusting = false;
+
+        function getTransformMetrics(s, sx, sy, r, tx, ty) {
+            const totalSx = s * sx;
+            const totalSy = s * sy;
+            
+            const rad = r * Math.PI / 180;
+            const cosR = Math.cos(rad);
+            const sinR = Math.sin(rad);
+
+            let rotMinX = Infinity, rotMaxX = -Infinity;
+            let rotMinY = Infinity, rotMaxY = -Infinity;
+
+            for (let i = 0; i < allFsPts.length; i++) {
+                let px = allFsPts[i][0];
+                let py = allFsPts[i][1];
+                let nx = fsCx + (px - fsCx) * cosR - (py - fsCy) * sinR;
+                let ny = fsCy + (px - fsCx) * sinR + (py - fsCy) * cosR;
+                if (nx < rotMinX) rotMinX = nx;
+                if (nx > rotMaxX) rotMaxX = nx;
+                if (ny < rotMinY) rotMinY = ny;
+                if (ny > rotMaxY) rotMaxY = ny;
+            }
+
+            const anchorX = rotMinX; 
+            const anchorY = rotMaxY; 
+            
+            const scaledCx = anchorX + (fsCx - anchorX) * totalSx;
+            const scaledCy = anchorY + (fsCy - anchorY) * totalSy;
+
+            let anc_vis_x = anchorX + tx;
+            let anc_vis_y = anchorY - ty;
+
+            let c_vis_x = scaledCx + tx;
+            let c_vis_y = scaledCy - ty;
+
+            return { anc_vis_x, anc_vis_y, c_vis_x, c_vis_y, anchorX, anchorY };
+        }
+
+        function updateTransform(event) {
+            if (autoAdjusting) return;
+
+            const s = parseFloat(document.getElementById('adj-s').value) || 1;
+            const sx = parseFloat(document.getElementById('adj-sx').value) || 1;
+            const sy = parseFloat(document.getElementById('adj-sy').value) || 1;
+            const r = parseFloat(document.getElementById('adj-r').value) || 0;
+            let inputTx = parseFloat(document.getElementById('adj-x').value) || 0;
+            let inputTy = parseFloat(document.getElementById('adj-y').value) || 0;
+
+            let tx = inputTx;
+            let ty = inputTy;
+
+            if (event && event.target) {
+                const elId = event.target.id;
+                const oldMetrics = getTransformMetrics(lastS, lastSx, lastSy, lastR, tx, ty);
+                const newMetrics = getTransformMetrics(s, sx, sy, r, tx, ty);
+
+                let deltaTx = 0;
+                let deltaTy = 0;
+
+                if (elId === 'adj-s' || elId === 'adj-sx' || elId === 'adj-sy') {
+                    deltaTx = oldMetrics.anc_vis_x - newMetrics.anc_vis_x;
+                    deltaTy = -(oldMetrics.anc_vis_y - newMetrics.anc_vis_y);
+                } else if (elId === 'adj-r') {
+                    deltaTx = oldMetrics.c_vis_x - newMetrics.c_vis_x;
+                    deltaTy = -(oldMetrics.c_vis_y - newMetrics.c_vis_y);
                 }
-                return Math.abs(area / 2);
-            }
 
-            function getPolygonArea(poly) {
-                let totalArea = 0;
-                for (let j = 0; j < poly.length; j++) {
-                    let ringArea = getShoelaceArea(poly[j]);
-                    if (j === 0) totalArea += ringArea;
-                    else totalArea -= ringArea;
+                if (Math.abs(deltaTx) > 0.001 || Math.abs(deltaTy) > 0.001) {
+                    tx += deltaTx;
+                    ty += deltaTy;
+                    
+                    inputTx = tx;
+                    inputTy = ty;
+
+                    autoAdjusting = true;
+                    document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
+                    document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
+                    autoAdjusting = false;
                 }
-                return totalArea;
             }
 
-            function getMultipolygonArea(multipoly) {
-                let totalArea = 0;
-                for (let i = 0; i < multipoly.length; i++) {
-                    totalArea += getPolygonArea(multipoly[i]);
-                }
-                return totalArea;
-            }
+            lastS = s;
+            lastSx = sx;
+            lastSy = sy;
+            lastR = r;
 
-            function getBBox(ring) {
-                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                for (let i = 0; i < ring.length; i++) {
-                    if (ring[i][0] < minX) minX = ring[i][0];
-                    if (ring[i][1] < minY) minY = ring[i][1];
-                    if (ring[i][0] > maxX) maxX = ring[i][0];
-                    if (ring[i][1] > maxY) maxY = ring[i][1];
-                }
-                return { minX, minY, maxX, maxY };
-            }
+            const totalSx = s * sx;
+            const totalSy = s * sy;
+            
+            const metrics = getTransformMetrics(s, sx, sy, r, tx, ty);
 
-            function bboxesIntersect(b1, b2) {
-                return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
-            }
+            const tTranslate = `translate(${tx}, ${-ty})`;
+            const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
+            const tRotate = `rotate(${r}, ${fsCx}, ${fsCy})`;
 
-            function preparePolygon(pts) {
-                const ring = [...pts];
-                if (ring.length > 0) {
-                    const first = ring[0];
-                    const last = ring[ring.length - 1];
-                    if (Math.abs(first[0] - last[0]) > 1e-9 || Math.abs(first[1] - last[1]) > 1e-9) {
-                        ring.push([first[0], first[1]]);
-                    }
-                }
-                return [ring];
+            document.getElementById('fs-layer').setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
+            
+            const dotSw = document.getElementById('anchor-dot-sw');
+            if (dotSw) {
+                dotSw.setAttribute('cx', metrics.anc_vis_x);
+                dotSw.setAttribute('cy', metrics.anc_vis_y);
             }
-
-            function parsePoints(pointsStr) {
-                return pointsStr.trim().split(/\s+/).map(p => {
-                    let coords = p.split(',');
-                    return [parseFloat(coords[0]), parseFloat(coords[1])];
+            const dotCenter = document.getElementById('anchor-dot-center');
+            if (dotCenter) {
+                dotCenter.setAttribute('cx', metrics.c_vis_x);
+                dotCenter.setAttribute('cy', metrics.c_vis_y);
+            }
+            
+            if (totalSx !== 0 && totalSy !== 0) {
+                const invSx = 1 / totalSx;
+                const invSy = 1 / totalSy;
+                const texts = document.querySelectorAll('#fs-layer text');
+                texts.forEach(t => {
+                    const cx = parseFloat(t.getAttribute('data-cx'));
+                    const cy = parseFloat(t.getAttribute('data-cy'));
+                    t.setAttribute('transform', `translate(${cx}, ${cy}) rotate(${-r}) scale(${invSx}, ${invSy}) translate(${-cx}, ${-cy})`);
                 });
             }
+        }
 
-            function regenerateMappings() {
-                if (typeof polygonClipping === 'undefined') {
-                    alert("The polygon-clipping geometry library failed to load from CDN. Check your internet connection.");
-                    return;
+        function resetAlignment() {
+            autoAdjusting = true;
+            document.getElementById('adj-x').value = 47.999;
+            document.getElementById('adj-y').value = 1249.875;
+            document.getElementById('adj-s').value = 1.0;
+            document.getElementById('adj-sx').value = 0.3694;
+            document.getElementById('adj-sy').value = 0.3681;
+            document.getElementById('adj-r').value = 0.0;
+            autoAdjusting = false;
+            
+            lastS = 1.0; lastSx = 0.3694; lastSy = 0.3681; lastR = 0.0;
+            updateTransform();
+        }
+
+        ['adj-x', 'adj-y', 'adj-s', 'adj-sx', 'adj-sy', 'adj-r'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateTransform);
+        });
+        
+        updateTransform();
+
+        function getShoelaceArea(ring) {
+            let area = 0;
+            for (let i = 0, n = ring.length; i < n - 1; i++) {
+                area += ring[i][0] * ring[i+1][1] - ring[i+1][0] * ring[i][1];
+            }
+            return Math.abs(area / 2);
+        }
+
+        function getPolygonArea(poly) {
+            let totalArea = 0;
+            for (let j = 0; j < poly.length; j++) {
+                let ringArea = getShoelaceArea(poly[j]);
+                if (j === 0) totalArea += ringArea;
+                else totalArea -= ringArea;
+            }
+            return totalArea;
+        }
+
+        function getMultipolygonArea(multipoly) {
+            let totalArea = 0;
+            for (let i = 0; i < multipoly.length; i++) {
+                totalArea += getPolygonArea(multipoly[i]);
+            }
+            return totalArea;
+        }
+
+        function getBBox(ring) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < ring.length; i++) {
+                if (ring[i][0] < minX) minX = ring[i][0];
+                if (ring[i][1] < minY) minY = ring[i][1];
+                if (ring[i][0] > maxX) maxX = ring[i][0];
+                if (ring[i][1] > maxY) maxY = ring[i][1];
+            }
+            return { minX, minY, maxX, maxY };
+        }
+
+        function bboxesIntersect(b1, b2) {
+            return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
+        }
+
+        function preparePolygon(pts) {
+            const ring = [...pts];
+            if (ring.length > 0) {
+                const first = ring[0];
+                const last = ring[ring.length - 1];
+                if (Math.abs(first[0] - last[0]) > 1e-9 || Math.abs(first[1] - last[1]) > 1e-9) {
+                    ring.push([first[0], first[1]]);
                 }
+            }
+            return [ring];
+        }
 
-                const btn = document.getElementById('btn-regen');
-                const oldText = btn.textContent;
-                btn.textContent = "⏳ Calculating Overlaps...";
-                btn.disabled = true;
+        function parsePoints(pointsStr) {
+            return pointsStr.trim().split(/\s+/).map(p => {
+                let coords = p.split(',');
+                return [parseFloat(coords[0]), parseFloat(coords[1])];
+            });
+        }
 
-                setTimeout(() => {
-                    try {
-                        const fsPolys = document.querySelectorAll('.fs-poly');
-                        const bmsPolys = document.querySelectorAll('.bms-poly');
+        function regenerateMappings() {
+            if (typeof polygonClipping === 'undefined') {
+                alert("The polygon-clipping geometry library failed to load from CDN. Check your internet connection.");
+                return;
+            }
 
-                        const svgNode = document.getElementById('map-svg');
-                        const fsLayer = document.getElementById('fs-layer');
+            const btn = document.getElementById('btn-regen');
+            const oldText = btn.textContent;
+            btn.textContent = "⏳ Calculating Overlaps...";
+            btn.disabled = true;
+
+            setTimeout(() => {
+                try {
+                    const fsPolys = document.querySelectorAll('.fs-poly');
+                    const bmsPolys = document.querySelectorAll('.bms-poly');
+
+                    const svgNode = document.getElementById('map-svg');
+                    const fsLayer = document.getElementById('fs-layer');
+                    
+                    let ctm = svgNode.createSVGMatrix();
+                    if (fsLayer.transform.baseVal.numberOfItems > 0) {
+                        const consolidated = fsLayer.transform.baseVal.consolidate();
+                        if (consolidated) ctm = consolidated.matrix;
+                    }
+
+                    const bmsData = Array.from(bmsPolys).map(el => {
+                        let pts = parsePoints(el.getAttribute('points'));
+                        let poly = preparePolygon(pts);
+                        return {
+                            id: el.getAttribute('data-feature-id'),
+                            poly: poly,
+                            area: getPolygonArea(poly),
+                            bbox: getBBox(poly[0])
+                        };
+                    });
+
+                    const mapping = {};
+
+                    fsPolys.forEach(el => {
+                        let fsIdFull = el.getAttribute('data-feature-id');
+                        let originalPts = el.getAttribute('points');
                         
-                        let ctm = svgNode.createSVGMatrix();
-                        if (fsLayer.transform.baseVal.numberOfItems > 0) {
-                            const consolidated = fsLayer.transform.baseVal.consolidate();
-                            if (consolidated) ctm = consolidated.matrix;
-                        }
-
-                        const bmsData = Array.from(bmsPolys).map(el => {
-                            let pts = parsePoints(el.getAttribute('points'));
-                            let poly = preparePolygon(pts);
-                            return {
-                                id: el.id.replace('bms-poly-', ''),
-                                poly: poly,
-                                area: getPolygonArea(poly),
-                                bbox: getBBox(poly[0])
-                            };
+                        let coords = parsePoints(originalPts);
+                        let transformedPts = coords.map(pt => {
+                            let svgPt = svgNode.createSVGPoint();
+                            svgPt.x = pt[0];
+                            svgPt.y = pt[1];
+                            let tPt = svgPt.matrixTransform(ctm);
+                            return [tPt.x, tPt.y];
                         });
 
-                        const mapping = {};
+                        let poly = preparePolygon(transformedPts);
 
-                        fsPolys.forEach(el => {
-                            let fsIdFull = el.id.replace('fs-poly-', '');
-                            let originalPts = el.getAttribute('points');
+                        let fsArea = getPolygonArea(poly);
+                        if (fsArea < 0.1) return;
+                        
+                        let fsBBox = getBBox(poly[0]);
+                        let mappedBmsZones = [];
+
+                        bmsData.forEach(bms => {
+                            if (bms.area < 0.1) return;
                             
-                            let coords = parsePoints(originalPts);
-                            let transformedPts = coords.map(pt => {
-                                let svgPt = svgNode.createSVGPoint();
-                                svgPt.x = pt[0];
-                                svgPt.y = pt[1];
-                                let tPt = svgPt.matrixTransform(ctm);
-                                return [tPt.x, tPt.y];
-                            });
+                            if (!bboxesIntersect(fsBBox, bms.bbox)) return;
 
-                            let poly = preparePolygon(transformedPts);
+                            try {
+                                let isect = polygonClipping.intersection([poly], [bms.poly]);
+                                let overlapArea = getMultipolygonArea(isect);
 
-                            let fsArea = getPolygonArea(poly);
-                            if (fsArea < 0.1) return;
-                            
-                            let fsBBox = getBBox(poly[0]);
-                            let mappedBmsZones = [];
-
-                            bmsData.forEach(bms => {
-                                if (bms.area < 0.1) return;
-                                
-                                if (!bboxesIntersect(fsBBox, bms.bbox)) return;
-
-                                try {
-                                    let isect = polygonClipping.intersection([poly], [bms.poly]);
-                                    let overlapArea = getMultipolygonArea(isect);
-
-                                    if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {
-                                        mappedBmsZones.push(bms.id);
-                                    }
-                                } catch (e) {
-                                    console.warn("Polygon Geometry Intersection failed for", fsIdFull, bms.id, e);
+                                if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {
+                                    mappedBmsZones.push(bms.id);
                                 }
-                            });
-
-                            if (mappedBmsZones.length > 0) {
-                                mapping[fsIdFull] = mappedBmsZones;
-                            } else {
-                                mapping[fsIdFull] = ["Not Served"];
+                            } catch (e) {
+                                console.warn("Polygon Geometry Intersection failed for", fsIdFull, bms.id, e);
                             }
                         });
 
-                        updateTableUI(mapping);
-                        alert("Mappings regenerated successfully according to your new alignment layout!");
-                    } catch (err) {
-                        console.error(err);
-                        alert("An error occurred during regeneration. Check the developer console.");
-                    } finally {
-                        btn.textContent = oldText;
-                        btn.disabled = false;
-                    }
-                }, 50);
+                        if (mappedBmsZones.length > 0) {
+                            mapping[fsIdFull] = [...new Set(mappedBmsZones)];
+                        } else {
+                            mapping[fsIdFull] = ["Not Served"];
+                        }
+                    });
+                    
+                    currentMapping = mapping; 
+                    updateTableUI(mapping);
+                    alert("Mappings regenerated successfully according to your new alignment layout!");
+                } catch (err) {
+                    console.error(err);
+                    alert("An error occurred during regeneration. Check the developer console.");
+                } finally {
+                    btn.textContent = oldText;
+                    btn.disabled = false;
+                }
+            }, 50);
+        }
+
+        function updateTableUI(mapping) {
+            const tbody = document.querySelector('.data-table tbody');
+            tbody.innerHTML = '';
+
+            const fsIds = Object.keys(mapping).sort();
+            if (fsIds.length === 0) {
+                 tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; padding: 25px;">No mappings could be established for this alignment.</td></tr>';
+                 switchView('table');
+                 return;
             }
 
-            function updateTableUI(mapping) {
-                const tbody = document.querySelector('.data-table tbody');
-                tbody.innerHTML = '';
-
-                const fsIds = Object.keys(mapping).sort();
-                if (fsIds.length === 0) {
-                     tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; padding: 25px;">No mappings could be established for this alignment.</td></tr>';
-                     switchView('table');
-                     return;
+            fsIds.forEach(fsId => {
+                let shortFsId = fsId;
+                if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
+                    shortFsId = fsId.substring(buildingPrefix.length + 1);
                 }
 
-                fsIds.forEach(fsId => {
-                    let shortFsId = fsId;
-                    if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
-                        shortFsId = fsId.substring(buildingPrefix.length + 1);
-                    }
+                let tr = document.createElement('tr');
 
-                    let tr = document.createElement('tr');
+                let td1 = document.createElement('td');
+                let a1 = document.createElement('a');
+                a1.href = "javascript:void(0)";
+                a1.onclick = () => highlightFeature('fs-poly', fsId);
+                a1.textContent = shortFsId;
+                td1.appendChild(a1);
 
-                    let td1 = document.createElement('td');
-                    let a1 = document.createElement('a');
-                    a1.href = "javascript:void(0)";
-                    a1.onclick = () => highlightFeature('fs-poly', fsId);
-                    a1.textContent = shortFsId;
-                    td1.appendChild(a1);
-
-                    let td2 = document.createElement('td');
-                    if (mapping[fsId].length === 1 && mapping[fsId][0] === "Not Served") {
-                        td2.textContent = "Not Served";
-                    } else {
-                        let bmsLinks = mapping[fsId].map(bmsId => {
-                            return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${bmsId}')">${bmsId}</a>`;
-                        });
-                        td2.innerHTML = bmsLinks.join(', ');
-                    }
-
-                    tr.appendChild(td1);
-                    tr.appendChild(td2);
-                    tbody.appendChild(tr);
-                });
-                
-                switchView('table');
-                
-                const tableBtn = document.getElementById('btn-table');
-                tableBtn.style.transition = 'background 0.3s';
-                tableBtn.style.backgroundColor = '#28a745'; 
-                setTimeout(() => { tableBtn.style.backgroundColor = ''; }, 600);
-            }
-
-            function closePopup() {
-                document.getElementById('popup').style.display = 'none';
-                document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
-            }
-
-            function switchView(view) {
-                closePopup();
-                if (view === 'map') {
-                    document.getElementById('main-content').style.display = 'flex';
-                    document.getElementById('table-container').style.display = 'none';
-                    document.getElementById('btn-map').classList.add('active');
-                    document.getElementById('btn-table').classList.remove('active');
+                let td2 = document.createElement('td');
+                if (mapping[fsId].length === 1 && mapping[fsId][0] === "Not Served") {
+                    td2.textContent = "Not Served";
                 } else {
-                    document.getElementById('main-content').style.display = 'none';
-                    document.getElementById('table-container').style.display = 'block';
-                    document.getElementById('btn-map').classList.remove('active');
-                    document.getElementById('btn-table').classList.add('active');
+                    let bmsLinks = mapping[fsId].map(bmsId => {
+                        return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${bmsId}')">${bmsId}</a>`;
+                    });
+                    td2.innerHTML = bmsLinks.join(', ');
                 }
-            }
 
-            const svg = d3.select("#map-svg");
-            const zoomGroup = d3.select("#zoom-group");
-            const popup = document.getElementById('popup');
+                tr.appendChild(td1);
+                tr.appendChild(td2);
+                tbody.appendChild(tr);
+            });
             
-            const zoom = d3.zoom()
-                .scaleExtent([0.1, 30])
-                .on("start", () => { d3.select("#svg-container").classed("is-panning", true); })
-                .on("zoom", (event) => { zoomGroup.attr("transform", event.transform); })
-                .on("end", () => { d3.select("#svg-container").classed("is-panning", false); });
-            svg.call(zoom);
+            switchView('table');
+            
+            const tableBtn = document.getElementById('btn-table');
+            tableBtn.style.transition = 'background 0.3s';
+            tableBtn.style.backgroundColor = '#28a745'; 
+            setTimeout(() => { tableBtn.style.backgroundColor = ''; }, 600);
+        }
 
-            function resetZoom() {
-                svg.transition().duration(750).call(zoom.transform, d3.zoomIdentity);
-                closePopup();
+        function closePopup() {
+            document.getElementById('popup').style.display = 'none';
+            document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+        }
+
+        function switchView(view) {
+            closePopup();
+            if (view === 'map') {
+                document.getElementById('main-content').style.display = 'flex';
+                document.getElementById('table-container').style.display = 'none';
+                document.getElementById('btn-map').classList.add('active');
+                document.getElementById('btn-table').classList.remove('active');
+                document.getElementById('btn-export-table').style.display = 'none';
+            } else {
+                document.getElementById('main-content').style.display = 'none';
+                document.getElementById('table-container').style.display = 'block';
+                document.getElementById('btn-map').classList.remove('active');
+                document.getElementById('btn-table').classList.add('active');
+                document.getElementById('btn-export-table').style.display = 'inline-block';
+            }
+        }
+
+        const svg = d3.select("#map-svg");
+        const zoomGroup = d3.select("#zoom-group");
+        const popup = document.getElementById('popup');
+        
+        const zoom = d3.zoom()
+            .scaleExtent([0.1, 30])
+            .on("start", () => { d3.select("#svg-container").classed("is-panning", true); })
+            .on("zoom", (event) => { zoomGroup.attr("transform", event.transform); })
+            .on("end", () => { d3.select("#svg-container").classed("is-panning", false); });
+        svg.call(zoom);
+
+        function resetZoom() {
+            svg.transition().duration(750).call(zoom.transform, d3.zoomIdentity);
+            closePopup();
+        }
+
+        document.getElementById('toggle-bms').addEventListener('change', function() {
+            document.getElementById('bms-layer').style.display = this.checked ? 'inline' : 'none';
+            closePopup();
+        });
+        document.getElementById('toggle-fs').addEventListener('change', function() {
+            document.getElementById('fs-layer').style.display = this.checked ? 'inline' : 'none';
+            closePopup();
+        });
+
+        function renderPopupHTML(info) {
+            let content = `<h3 style="margin-top: 0; color: ${info.Layer === 'BMS HVAC' ? 'blue' : 'red'}">${info.Layer} Detail</h3>`;
+            content += '<table>';
+            for (const [key, val] of Object.entries(info)) {
+                if (key !== 'Layer' && !key.startsWith('_')) {
+                    content += `<tr><td>${key}</td><td>${val}</td></tr>`;
+                }
+            }
+            content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+            return content;
+        }
+
+        function positionPopup(targetElement, event = null) {
+            const popupRect = popup.getBoundingClientRect();
+            let left, top;
+
+            if (event) {
+                left = event.clientX + 15;
+                top = event.clientY + 15;
+            } else {
+                const targetRect = targetElement.getBoundingClientRect();
+                left = targetRect.right + 15;
+                top = targetRect.top + (targetRect.height / 2) - (popupRect.height / 2);
             }
 
-            document.getElementById('toggle-bms').addEventListener('change', function() {
-                document.getElementById('bms-layer').style.display = this.checked ? 'inline' : 'none';
-                closePopup();
-            });
-            document.getElementById('toggle-fs').addEventListener('change', function() {
-                document.getElementById('fs-layer').style.display = this.checked ? 'inline' : 'none';
-                closePopup();
-            });
+            if (left + popupRect.width > window.innerWidth) left = window.innerWidth - popupRect.width - 25;
+            if (left < 335) left = 335; 
+            if (top + popupRect.height > window.innerHeight) top = window.innerHeight - popupRect.height - 25;
+            if (top < 65) top = 65; 
 
-            function renderPopupHTML(info) {
-                let content = `<h3 style="margin-top: 0; color: ${info.Layer === 'BMS HVAC' ? 'blue' : 'red'}">${info.Layer} Detail</h3>`;
-                content += '<table>';
-                for (const [key, val] of Object.entries(info)) {
-                    if (key !== 'Layer' && !key.startsWith('_')) {
-                        content += `<tr><td>${key}</td><td>${val}</td></tr>`;
-                    }
-                }
-                content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
-                return content;
+            popup.style.left = left + 'px';
+            popup.style.top = top + 'px';
+        }
+
+        function highlightFeature(polyClass, featureId) {
+            switchView('map');
+            
+            if (polyClass === 'fs-poly' && !document.getElementById('toggle-fs').checked) {
+                document.getElementById('toggle-fs').click();
+            }
+            if (polyClass === 'bms-poly' && !document.getElementById('toggle-bms').checked) {
+                document.getElementById('toggle-bms').click();
             }
 
-            function positionPopup(targetElement, event = null) {
-                const popupRect = popup.getBoundingClientRect();
-                let left, top;
+            const targets = document.querySelectorAll(`.${polyClass}[data-feature-id="${featureId}"]`);
+            if (targets.length === 0) return;
 
-                if (event) {
-                    left = event.clientX + 15;
-                    top = event.clientY + 15;
-                } else {
-                    const targetRect = targetElement.getBoundingClientRect();
-                    left = targetRect.right + 15;
-                    top = targetRect.top + (targetRect.height / 2) - (popupRect.height / 2);
-                }
+            closePopup();
+            
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
 
-                if (left + popupRect.width > window.innerWidth) left = window.innerWidth - popupRect.width - 25;
-                if (left < 335) left = 335; 
-                if (top + popupRect.height > window.innerHeight) top = window.innerHeight - popupRect.height - 25;
-                if (top < 65) top = 65; 
-
-                popup.style.left = left + 'px';
-                popup.style.top = top + 'px';
-            }
-
-            function highlightFeature(polyClass, featureId) {
-                switchView('map');
-                
-                if (polyClass === 'fs-poly' && !document.getElementById('toggle-fs').checked) {
-                    document.getElementById('toggle-fs').click();
-                }
-                if (polyClass === 'bms-poly' && !document.getElementById('toggle-bms').checked) {
-                    document.getElementById('toggle-bms').click();
-                }
-
-                const targetId = polyClass + "-" + featureId;
-                const target = document.getElementById(targetId);
-                
-                if (!target) return;
-
-                closePopup();
+            targets.forEach(target => {
                 target.classList.add('is-selected');
 
                 const gNode = target.parentNode;
@@ -906,84 +904,102 @@
                     const layer = document.getElementById('fs-layer');
                     layer.parentNode.appendChild(layer);
                 }
-
-                const info = JSON.parse(target.getAttribute('data-info'));
-                
-                const svgNode = document.getElementById('map-svg');
-                const viewBox = svgNode.viewBox.baseVal;
                 
                 const bbox = target.getBBox();
-                let cx = bbox.x + bbox.width / 2;
-                let cy = bbox.y + bbox.height / 2;
-                
-                if (polyClass === 'fs-poly') {
-                    const fsLayer = document.getElementById('fs-layer');
-                    let ctm = svgNode.createSVGMatrix();
-                    if (fsLayer.transform.baseVal.numberOfItems > 0) {
-                        const consolidated = fsLayer.transform.baseVal.consolidate();
-                        if (consolidated) ctm = consolidated.matrix;
-                    }
-                    
-                    let svgPt = svgNode.createSVGPoint();
-                    svgPt.x = cx;
-                    svgPt.y = cy;
-                    let tPt = svgPt.matrixTransform(ctm);
-                    cx = tPt.x;
-                    cy = tPt.y;
+                if (bbox.x < minX) minX = bbox.x;
+                if (bbox.y < minY) minY = bbox.y;
+                if (bbox.x + bbox.width > maxX) maxX = bbox.x + bbox.width;
+                if (bbox.y + bbox.height > maxY) maxY = bbox.y + bbox.height;
+            });
+
+            const firstTarget = targets[0];
+            const info = JSON.parse(firstTarget.getAttribute('data-info'));
+            
+            const svgNode = document.getElementById('map-svg');
+            const viewBox = svgNode.viewBox.baseVal;
+            
+            let cx = minX + (maxX - minX) / 2;
+            let cy = minY + (maxY - minY) / 2;
+            let w = maxX - minX;
+            let h = maxY - minY;
+            
+            if (polyClass === 'fs-poly') {
+                const fsLayer = document.getElementById('fs-layer');
+                let ctm = svgNode.createSVGMatrix();
+                if (fsLayer.transform.baseVal.numberOfItems > 0) {
+                    const consolidated = fsLayer.transform.baseVal.consolidate();
+                    if (consolidated) ctm = consolidated.matrix;
                 }
                 
-                const scaleX = viewBox.width / bbox.width;
-                const scaleY = viewBox.height / bbox.height;
-                let targetScale = Math.min(scaleX, scaleY) * 0.8; 
-                targetScale = Math.min(Math.max(targetScale, 1.5), 15);
+                let svgPt = svgNode.createSVGPoint();
+                svgPt.x = cx;
+                svgPt.y = cy;
+                let tPt = svgPt.matrixTransform(ctm);
+                cx = tPt.x;
+                cy = tPt.y;
                 
-                const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
-                const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
-                
-                d3.select("#map-svg").transition().duration(850).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale))
-                    .on("end", () => {
-                        popup.innerHTML = renderPopupHTML(info);
-                        popup.style.display = 'block';
-                        positionPopup(target);
-                    });
+                w *= ctm.a; 
+                h *= ctm.d;
+            }
+            
+            const scaleX = viewBox.width / (w || 100);
+            const scaleY = viewBox.height / (h || 100);
+            let targetScale = Math.min(scaleX, scaleY) * 0.8; 
+            targetScale = Math.min(Math.max(targetScale, 1.5), 15);
+            
+            const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
+            const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
+            
+            d3.select("#map-svg").transition().duration(850).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale))
+                .on("end", () => {
+                    popup.innerHTML = renderPopupHTML(info);
+                    popup.style.display = 'block';
+                    positionPopup(firstTarget);
+                });
+        }
+
+        d3.select("#svg-container").on("click", (event) => {
+            if (event.defaultPrevented) return;
+            closePopup(); 
+
+            const elements = document.elementsFromPoint(event.clientX, event.clientY);
+            let clickedTarget = null;
+
+            if (event.ctrlKey) {
+                clickedTarget = elements.find(el => el.classList.contains('bms-poly'));
+            } else if (event.altKey) {
+                clickedTarget = elements.find(el => el.classList.contains('fs-poly'));
+            } else {
+                clickedTarget = elements.find(el => el.classList.contains('fs-poly') || el.classList.contains('bms-poly'));
             }
 
-            d3.select("#svg-container").on("click", (event) => {
-                if (event.defaultPrevented) return;
-                closePopup(); 
-
-                const elements = document.elementsFromPoint(event.clientX, event.clientY);
-                let target = null;
-
-                if (event.ctrlKey) {
-                    target = elements.find(el => el.classList.contains('bms-poly'));
-                } else if (event.altKey) {
-                    target = elements.find(el => el.classList.contains('fs-poly'));
-                } else {
-                    target = elements.find(el => el.classList.contains('fs-poly') || el.classList.contains('bms-poly'));
-                }
-
-                if (target) {
+            if (clickedTarget) {
+                const featureId = clickedTarget.getAttribute('data-feature-id');
+                const polyClass = clickedTarget.classList.contains('bms-poly') ? 'bms-poly' : 'fs-poly';
+                
+                const targets = document.querySelectorAll(`.${polyClass}[data-feature-id="${featureId}"]`);
+                
+                targets.forEach(target => {
                     target.classList.add('is-selected');
 
                     const gNode = target.parentNode;
                     gNode.parentNode.appendChild(gNode);
 
-                    if (target.classList.contains('bms-poly')) {
+                    if (polyClass === 'bms-poly') {
                         const bmsLayer = document.getElementById('bms-layer');
                         bmsLayer.parentNode.appendChild(bmsLayer);
-                    } else if (target.classList.contains('fs-poly')) {
+                    } else if (polyClass === 'fs-poly') {
                         const fsLayer = document.getElementById('fs-layer');
                         fsLayer.parentNode.appendChild(fsLayer);
                     }
+                });
 
-                    const info = JSON.parse(target.getAttribute('data-info'));
-                    popup.innerHTML = renderPopupHTML(info);
-                    popup.style.display = 'block';
-                    positionPopup(target, event);
-                }
-            });
-        </script>
-    </body>
-    </html>
-    
+                const info = JSON.parse(clickedTarget.getAttribute('data-info'));
+                popup.innerHTML = renderPopupHTML(info);
+                popup.style.display = 'block';
+                positionPopup(clickedTarget, event);
+            }
+        });
+    </script>
+</body>
+</html>
