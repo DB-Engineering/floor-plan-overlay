@@ -13,7 +13,7 @@
             .view-btn {{ padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }}
             .view-btn.active {{ background: #0066ff; }}
             .view-btn:hover:not(.active) {{ background: #666; }}
-            #mode-select {{ padding: 6px; border-radius: 4px; font-size: 14px; font-weight: bold; background: #333; color: white; border: 1px solid #555; outline: none; cursor: pointer; }}
+            #mode-select {{ width: 100%; padding: 8px; margin-bottom: 15px; border-radius: 4px; font-size: 13px; font-weight: bold; background: #f0f0f0; color: #333; border: 1px solid #ccc; outline: none; cursor: pointer; }}
             #main-content {{ display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }}
             #sidebar {{ width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }}
             #svg-container {{ flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }}
@@ -23,7 +23,7 @@
             .legend-fs {{ color: red; }}
             .shortcuts {{ font-size: 12px; color: #444; background: #f9f9f9; padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-top: 15px; }}
             .manual-align {{ margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; transition: opacity 0.3s; }}
-            .manual-align h4 {{ margin: 0 0 5px 0; font-size: 14px; }}
+            .manual-align h4 {{ margin: 0 0 10px 0; font-size: 14px; }}
             .manual-align .desc {{ font-size: 11px; color: #666; margin-bottom: 10px; line-height: 1.4; }}
             .manual-align label.adj-label {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }}
             .manual-align input[type="number"] {{ width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }}
@@ -56,7 +56,6 @@
     <body onload="initUI()">
         <div id="top-bar">
             <strong style="margin-right: 20px; font-size: 18px; letter-spacing: 1px;"><span id="mode-title">{building_prefix}</span></strong>
-            <select id="mode-select" onchange="switchMode()" style="margin-right: 30px;"></select>
             <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
             <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
             <button id="btn-export-table" class="view-btn" onclick="exportTableXLSX()" style="display: none; background: #28a745; margin-left: auto;">📥 Export Current Mappings</button>
@@ -70,6 +69,7 @@
                 
                 <div class="manual-align" id="manual-align-box">
                     <h4>Manual Alignment UI</h4>
+                    <select id="mode-select" onchange="switchMode()"></select>
                     <div class="desc">
                         Adjust visually, then hit Regenerate to update overlaps.<br><br>
                         <span style="color: limegreen; font-size: 14px;">●</span> Scale Anchor (Dynamic SW Corner)<br>
@@ -162,6 +162,7 @@
                 
                 activeMode = bmsKeys[0];
                 select.value = activeMode;
+                // Initialize the UI directly without calling switchMode() to prevent accidental auto-saving of default values
                 applyAlignMode(activeMode);
             }}
 
@@ -179,6 +180,7 @@
             }}
 
             function switchMode() {{
+                // Auto-save the current alignment perfectly before changing active mode
                 if (activeMode) {{
                     saveAlignment(true);
                 }}
@@ -194,9 +196,10 @@
                 
                 for (const [bmsId, config] of Object.entries(bmsConfigs)) {{
                     const group = document.getElementById(`bms-layer-${{bmsId}}`);
-                    group.style.display = 'inline';
+                    group.style.display = 'inline'; // Always keep all sub-plans visible
                     
                     if (bmsId !== activeBmsId) {{
+                        // Apply the saved, static transform to inactive plans
                         const tf = config.transform;
                         const totalSx = tf.scale_aspect * tf.scale_x;
                         const totalSy = tf.scale_aspect * tf.scale_y;
@@ -208,6 +211,7 @@
                         
                         group.setAttribute('transform', `${{tTranslate}} ${{tScale}} ${{tRotate}}`);
                         
+                        // Un-warp text labels for inactive plans
                         const invSx = totalSx !== 0 ? 1 / totalSx : 1;
                         const invSy = totalSy !== 0 ? 1 / totalSy : 1;
                         const texts = group.querySelectorAll('text');
@@ -227,7 +231,10 @@
                 document.getElementById('adj-sy').value = tf.scale_y;
                 document.getElementById('adj-r').value = tf.rotate;
                 
-                updateTransform(); 
+                autoAdjusting = true;
+                updateTransform(); // updateTransform natively handles the active layer
+                autoAdjusting = false;
+                
                 setTimeout(resetZoom, 50);
             }}
 
@@ -322,7 +329,6 @@
                     finalData[key] = savedManual[key];
                 }}
 
-                // FIX: Explicitly enforce floor_name before exporting
                 const rows = Object.entries(finalData).map(([key, val]) => ({{
                     floor_name: key,
                     translate_x: val.translate_x || 0,
@@ -558,6 +564,7 @@
                 btn.textContent = "⏳ Calculating Overlaps...";
                 btn.disabled = true;
 
+                // Force a silent save to lock in the latest slider states for the active plan
                 saveAlignment(true);
 
                 setTimeout(() => {{
@@ -575,6 +582,7 @@
                         const allBmsIds = new Set();
                         const bmsData = [];
 
+                        // 1. Loop through ALL BMS layer groups to get all geometry
                         const bmsGroups = document.querySelectorAll('.bms-layer-group');
                         bmsGroups.forEach(bmsGroup => {{
                             let bmsCtm = svgNode.createSVGMatrix();
@@ -591,6 +599,7 @@
                                 let originalPts = el.getAttribute('points');
                                 let coords = parsePoints(originalPts);
                                 
+                                // Apply the specific sub-plan's DOM transform matrix to its points
                                 let transformedPts = coords.map(pt => {{
                                     let svgPt = svgNode.createSVGPoint();
                                     svgPt.x = pt[0];
@@ -609,12 +618,14 @@
                             }});
                         }});
 
+                        // Clear only mappings that belong to the BMS layers we are testing
                         for (const fsId in currentMapping) {{
                             if (currentMapping[fsId][0] !== "Not Served") {{
                                 currentMapping[fsId] = currentMapping[fsId].filter(id => !allBmsIds.has(id));
                             }}
                         }}
 
+                        // 2. Perform intersection checks for all FS polygons against ALL BMS polygons
                         fsPolys.forEach(el => {{
                             let fsIdFull = el.getAttribute('data-feature-id');
                             let originalPts = el.getAttribute('points');
@@ -660,6 +671,7 @@
                             }}
                         }});
                         
+                        // Re-apply "Not Served" to empty mappings
                         for (const fsId in currentMapping) {{
                             if (!currentMapping[fsId] || currentMapping[fsId].length === 0) {{
                                 currentMapping[fsId] = ["Not Served"];
