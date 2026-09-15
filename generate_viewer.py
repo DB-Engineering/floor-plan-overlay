@@ -2,7 +2,8 @@ import os
 import json
 
 # Your output directory
-out_dir = "/usr/local/google/home/aadalen/Documents/floor-plan-overlay/interactive_floor_plans"
+root_dir = os.path.dirname(os.path.abspath(__file__))
+out_dir = os.path.join(root_dir, "interactive_floor_plans")
 
 # Path to the HTML template (assumes it's in the same directory as this Python script)
 template_path = os.path.join(os.path.dirname(__file__), "viewer_template.html")

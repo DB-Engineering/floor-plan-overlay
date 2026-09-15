@@ -17,7 +17,6 @@ except ImportError:
     exit(1)
 
 def make_valid_polygon(pts):
-    # Buffer(0) automatically heals bowties and self-intersecting polygons natively
     poly = Polygon(pts)
     return poly.buffer(0)
 
@@ -38,7 +37,6 @@ def extract_fs_rooms(svg_content):
         inner_svg = svg_content[g_match.end():g_end]
         polys = []
         
-        # 1. Extract Polygons
         for poly_match in re.finditer(r'<polygon[^>]*points="([^"]+)"', inner_svg):
             points_str = poly_match.group(1).replace(',', ' ')
             coords = [float(x) for x in points_str.split()]
@@ -46,7 +44,6 @@ def extract_fs_rooms(svg_content):
                 pts = [(coords[i], coords[i+1]) for i in range(0, len(coords)-1, 2)]
                 polys.append(make_valid_polygon(pts))
                 
-        # 2. Extract Rectangles
         for rect_match in re.finditer(r'<rect([^>]+)>', inner_svg):
             attrs = rect_match.group(1)
             x_m = re.search(r'\bx="([^"]+)"', attrs)
@@ -62,7 +59,6 @@ def extract_fs_rooms(svg_content):
                     pts = [(x, y), (x+w, y), (x+w, y+h), (x, y+h)]
                     polys.append(make_valid_polygon(pts))
 
-        # 3. Extract Paths
         for path_match in re.finditer(r'<path[^>]*d="([^"]+)"', inner_svg):
             d = path_match.group(1)
             coords = [float(x) for x in re.findall(r'[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?', d)]
@@ -85,7 +81,6 @@ def extract_fs_rooms(svg_content):
             "Title": title_match.group(1).replace('\n', ' | ') if title_match else ""
         }
         
-        # Group duplicates into MultiPolygons instead of overwriting
         if room_id in rooms:
             existing_poly = rooms[room_id]['poly']
             merged = unary_union([existing_poly, combined_poly]).buffer(0)
@@ -109,7 +104,6 @@ def extract_bms_rooms(svg_content):
         inner_svg = svg_content[g_match.end():g_end]
         polys = []
         
-        # 1. Extract Polygons
         for poly_match in re.finditer(r'<polygon[^>]*points="([^"]+)"', inner_svg):
             points_str = poly_match.group(1).replace(',', ' ')
             coords = [float(x) for x in points_str.split()]
@@ -117,7 +111,6 @@ def extract_bms_rooms(svg_content):
                 pts = [(coords[i], coords[i+1]) for i in range(0, len(coords)-1, 2)]
                 polys.append(make_valid_polygon(pts))
                 
-        # 2. Extract Rectangles
         for rect_match in re.finditer(r'<rect([^>]+)>', inner_svg):
             attrs = rect_match.group(1)
             x_m = re.search(r'\bx="([^"]+)"', attrs)
@@ -133,7 +126,6 @@ def extract_bms_rooms(svg_content):
                     pts = [(x, y), (x+w, y), (x+w, y+h), (x, y+h)]
                     polys.append(make_valid_polygon(pts))
 
-        # 3. Extract Paths
         for path_match in re.finditer(r'<path[^>]*d="([^"]+)"', inner_svg):
             d = path_match.group(1)
             coords = [float(x) for x in re.findall(r'[-+]?(?:\d*\.\d+|\d+)(?:[eE][-+]?\d+)?', d)]
@@ -155,7 +147,6 @@ def extract_bms_rooms(svg_content):
                 "Text Label": txt_match.group(1).strip() if txt_match else "N/A"
             }
             
-            # Group duplicates into MultiPolygons instead of overwriting
             if room_id in rooms:
                 existing_poly = rooms[room_id]['poly']
                 merged = unary_union([existing_poly, combined_poly]).buffer(0)
@@ -264,7 +255,7 @@ def get_bounds(rooms_dict):
     max_y = max(pt[1] for pt in all_pts)
     return min_x, max_x, min_y, max_y
 
-def apply_manual_transform(fs_rooms_base, manual_data):
+def apply_manual_transform(bms_rooms_base, manual_data):
     tx = manual_data.get('translate_x', 0)
     ty = manual_data.get('translate_y', 0)
     s = manual_data.get('scale_aspect', 1)
@@ -275,9 +266,9 @@ def apply_manual_transform(fs_rooms_base, manual_data):
     totalSx = s * sx
     totalSy = s * sy
     
-    min_x, max_x, min_y, max_y = get_bounds(fs_rooms_base)
-    fsCx = (min_x + max_x) / 2.0
-    fsCy = (min_y + max_y) / 2.0
+    min_x, max_x, min_y, max_y = get_bounds(bms_rooms_base)
+    bmsCx = (min_x + max_x) / 2.0
+    bmsCy = (min_y + max_y) / 2.0
     
     rad = math.radians(r)
     cosR = math.cos(rad)
@@ -286,13 +277,13 @@ def apply_manual_transform(fs_rooms_base, manual_data):
     rotMinX = float('inf'); rotMaxX = -float('inf')
     rotMinY = float('inf'); rotMaxY = -float('inf')
     
-    for geom in fs_rooms_base.values():
+    for geom in bms_rooms_base.values():
         if geom.is_empty: continue
         geoms_to_check = geom.geoms if geom.geom_type == 'MultiPolygon' else [geom]
         for p in geoms_to_check:
             for px, py in p.exterior.coords:
-                nx = fsCx + (px - fsCx) * cosR - (py - fsCy) * sinR
-                ny = fsCy + (px - fsCx) * sinR + (py - fsCy) * cosR
+                nx = bmsCx + (px - bmsCx) * cosR - (py - bmsCy) * sinR
+                ny = bmsCy + (px - bmsCx) * sinR + (py - bmsCy) * cosR
                 if nx < rotMinX: rotMinX = nx
                 if nx > rotMaxX: rotMaxX = nx
                 if ny < rotMinY: rotMinY = ny
@@ -302,12 +293,12 @@ def apply_manual_transform(fs_rooms_base, manual_data):
     anchorY = rotMaxY
     
     aligned_rooms = {}
-    for k, geom in fs_rooms_base.items():
+    for k, geom in bms_rooms_base.items():
         if geom.is_empty:
             aligned_rooms[k] = geom
             continue
             
-        geom = rotate(geom, r, origin=Point(fsCx, fsCy))
+        geom = rotate(geom, r, origin=Point(bmsCx, bmsCy))
         geom = scale(geom, xfact=totalSx, yfact=totalSy, origin=Point(anchorX, anchorY))
         geom = translate(geom, xoff=tx, yoff=-ty)
         
@@ -315,11 +306,8 @@ def apply_manual_transform(fs_rooms_base, manual_data):
         
     return aligned_rooms
 
-def align_floor_plans(fs_rooms, bms_rooms, identifier=None, manual_transform=None):
-    bms_polys = []
-    for item in bms_rooms.values():
-        if not item['poly'].is_empty:
-            bms_polys.append(item['poly'])
+def align_floor_plans(fs_rooms, bms_rooms, manual_transform=None):
+    bms_polys_dict = {k: v['poly'] for k, v in bms_rooms.items() if not v['poly'].is_empty}
     
     fs_mirrored = {}
     fs_bounds = get_bounds(fs_rooms)
@@ -330,16 +318,15 @@ def align_floor_plans(fs_rooms, bms_rooms, identifier=None, manual_transform=Non
         else:
             fs_mirrored[k] = Polygon()
 
-    if not bms_polys:
-        return fs_mirrored, get_bounds(bms_rooms), fs_mirrored, manual_transform
+    if not bms_polys_dict:
+        return fs_mirrored, get_bounds(bms_rooms), bms_rooms, manual_transform
 
     if manual_transform:
-        print(f"    ⚡ Applying alignment.")
-        aligned_fs = apply_manual_transform(fs_mirrored, manual_transform)
-        return aligned_fs, get_bounds(bms_polys), fs_mirrored, manual_transform
+        aligned_bms = apply_manual_transform(bms_polys_dict, manual_transform)
+        bms_rooms_aligned = {k: {'poly': aligned_bms.get(k, Polygon()), 'data': v['data']} for k, v in bms_rooms.items()}
+        return fs_mirrored, get_bounds(bms_rooms_aligned), bms_rooms_aligned, manual_transform
 
-    print(f"    ⚠️ No manual alignment found. Defaulting to unaligned overlay.")
-    return fs_mirrored, get_bounds(bms_polys), fs_mirrored, None
+    return fs_mirrored, get_bounds(bms_polys_dict), bms_rooms, None
 
 def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_color):
     if geom.is_empty: return ""
@@ -364,53 +351,64 @@ def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_colo
     
     return "\n".join(elements)
 
-def build_and_save_html(aligned_fs_polys, bms_bounds, fs_rooms, bms_rooms, fs_mirrored, output_filename, identifier, manual_transform=None):
-    mapping = {}
-    
-    for fs_id, auto_poly in aligned_fs_polys.items():
-        mapped_bms_zones = []
-        for bms_id, bms_item in bms_rooms.items():
-            bms_poly = bms_item['poly']
-            if auto_poly.intersects(bms_poly):
-                overlap_area = auto_poly.intersection(bms_poly).area
-                if (overlap_area / auto_poly.area > 0.50) or (overlap_area / bms_poly.area > 0.50):
-                    mapped_bms_zones.append(bms_id)
+def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident):
+    master_mapping = {}
+    for fs_id in fs_rooms.keys():
+        master_mapping[fs_id] = set()
         
-        if mapped_bms_zones:
-            mapping[fs_id] = mapped_bms_zones
-        else:
-            mapping[fs_id] = ["Not Served"]
-
-    mapping_json = json.dumps(mapping)
-
+    bms_svg_groups = []
+    bms_layer_js_configs = {}
+    
+    global_bms_min_x, global_bms_max_x = float('inf'), -float('inf')
+    global_bms_min_y, global_bms_max_y = float('inf'), -float('inf')
+    
+    # Process Overlaps (Python uses the mathematically aligned geometries)
+    for bms_id, layer_data in bms_layers_data.items():
+        bms_rooms_aligned = layer_data['rooms_aligned']
+        bms_rooms_raw = layer_data['rooms_raw']
+        bounds = layer_data['bounds']
+        
+        global_bms_min_x = min(global_bms_min_x, bounds[0])
+        global_bms_max_x = max(global_bms_max_x, bounds[1])
+        global_bms_min_y = min(global_bms_min_y, bounds[2])
+        global_bms_max_y = max(global_bms_max_y, bounds[3])
+        
+        for fs_id, fs_poly in fs_mirrored.items():
+            for rm_id, bms_item in bms_rooms_aligned.items():
+                bms_poly = bms_item['poly']
+                if fs_poly.intersects(bms_poly):
+                    overlap_area = fs_poly.intersection(bms_poly).area
+                    if (overlap_area / fs_poly.area > 0.50) or (overlap_area / bms_poly.area > 0.50):
+                        master_mapping[fs_id].add(rm_id)
+                        
+        # Render HTML (Browser uses the raw geometries and applies CSS transforms)
+        svg_elements = []
+        for rm_id, item in bms_rooms_raw.items():
+            label = rm_id.split('_')[-1]
+            svg_elements.append(format_svg_polygon(item['poly'], "bms-poly", rm_id, label, item['data'], "#000080"))
+            
+        bms_svg_groups.append(f'<g id="bms-layer-{bms_id}" class="bms-layer-group" style="display:none;">\n' + "\n".join(svg_elements) + '\n</g>')
+        
+        bms_layer_js_configs[bms_id] = {
+            'transform': layer_data['transform'],
+            'bounds': bounds,
+            'cx': layer_data['cx'],
+            'cy': layer_data['cy'],
+            'pts': layer_data['raw_pts']
+        }
+        
+    final_mapping = {}
+    for fs_id, zones in master_mapping.items():
+        final_mapping[fs_id] = sorted(list(zones)) if zones else ["Not Served"]
+        
+    mapping_json = json.dumps(final_mapping)
+    bms_configs_json = json.dumps(bms_layer_js_configs)
+    
     render_fs_rooms = {k: {'poly': fs_mirrored[k], 'data': fs_rooms[k]['data']} for k in fs_mirrored.keys() if k in fs_rooms}
     
     fs_min_x, fs_max_x, fs_min_y, fs_max_y = get_bounds(render_fs_rooms)
     fs_cx = (fs_min_x + fs_max_x) / 2.0
     fs_cy = (fs_min_y + fs_max_y) / 2.0
-
-    fin_min_x, fin_max_x, fin_min_y, fin_max_y = get_bounds(aligned_fs_polys)
-
-    if manual_transform:
-        init_tx = manual_transform.get('translate_x', 0)
-        init_ty = manual_transform.get('translate_y', 0)
-        init_s = manual_transform.get('scale_aspect', 1)
-        init_sx = manual_transform.get('scale_x', 1)
-        init_sy = manual_transform.get('scale_y', 1)
-        init_r = manual_transform.get('rotate', 0)
-    else:
-        init_tx, init_ty, init_r = 0, 0, 0
-        init_s, init_sx, init_sy = 1, 1, 1
-
-    transform_data = {
-        'floor_name': identifier,
-        'translate_x': init_tx,
-        'translate_y': init_ty,
-        'scale_aspect': init_s,
-        'scale_x': init_sx,
-        'scale_y': init_sy,
-        'rotate': init_r
-    }
 
     fs_svg_elements = []
     all_fs_pts_list = []
@@ -423,29 +421,23 @@ def build_and_save_html(aligned_fs_polys, bms_bounds, fs_rooms, bms_rooms, fs_mi
                 all_fs_pts_list.extend([[pt[0], pt[1]] for pt in p.exterior.coords])
             
     fs_all_pts_json = json.dumps(all_fs_pts_list)
-
-    bms_svg_elements = []
-    for bms_id, item in bms_rooms.items():
-        label = bms_id.split('_')[-1]
-        bms_svg_elements.append(format_svg_polygon(item['poly'], "bms-poly", bms_id, label, item['data'], "#000080"))
-
-    building_prefix = identifier
-
+    
     export_mapping = []
     table_rows = []
-    for fs_id in sorted(mapping.keys()):
-        short_fs_id = fs_id.replace(f"{building_prefix}-", "") if fs_id.startswith(building_prefix) else fs_id
+    for fs_id in sorted(final_mapping.keys()):
+        short_fs_id = fs_id.replace(f"{fs_ident}-", "") if fs_id.startswith(fs_ident) else fs_id
         
-        if mapping[fs_id] == ["Not Served"]:
+        if final_mapping[fs_id] == ["Not Served"]:
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
         else:
-            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{bms_id}\')">{bms_id}</a>' for bms_id in mapping[fs_id]]
+            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{bms_id}\')">{bms_id}</a>' for bms_id in final_mapping[fs_id]]
+            # FIX: Used standard python formatting for the link join
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
         
-        export_mapping.append((short_fs_id, ", ".join(mapping[fs_id])))
+        export_mapping.append((short_fs_id, ", ".join(final_mapping[fs_id])))
 
-    all_x = [fin_min_x, fin_max_x, bms_bounds[0], bms_bounds[1]]
-    all_y = [fin_min_y, fin_max_y, bms_bounds[2], bms_bounds[3]]
+    all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
+    all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
     vb_min_x, vb_max_x = min(all_x), max(all_x)
     vb_min_y, vb_max_y = min(all_y), max(all_y)
 
@@ -455,42 +447,27 @@ def build_and_save_html(aligned_fs_polys, bms_bounds, fs_rooms, bms_rooms, fs_mi
     if padding <= 0: padding = 10
     viewbox = f"{vb_min_x - padding} {vb_min_y - padding} {width + padding*2} {height + padding*2}"
 
-    with open("interactive_template.html", "r") as f:
+    with open("interactive_template.html", "r", encoding="utf-8") as f:
         html_template = f.read()
 
+    # FIX: Restored fs_cx, fs_cy, and fs_all_pts_json
     html_content = html_template.format(
-        building_prefix=building_prefix,
-        init_tx=init_tx,
-        init_ty=init_ty,
-        init_s=init_s,
-        init_sx=init_sx,
-        init_sy=init_sy,
-        init_r=init_r,
-        bms_svg_elements="\n".join(bms_svg_elements),
+        building_prefix=fs_ident,
+        bms_svg_groups="\n".join(bms_svg_groups),
         fs_svg_elements="\n".join(fs_svg_elements),
         viewbox=viewbox,
         table_rows="\n".join(table_rows),
         fs_cx=fs_cx,
         fs_cy=fs_cy,
         fs_all_pts_json=fs_all_pts_json,
-        mapping_json=mapping_json
+        mapping_json=mapping_json,
+        bms_configs_json=bms_configs_json
     )
 
     with open(output_filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
         
-    return export_mapping, transform_data
-
-# MISSING WRAPPER FUNCTION RESTORED HERE
-def generate_interactive_html(fs_svg, bms_svg, output_filename="interactive_map.html", identifier=None, manual_transform=None):
-    fs_rooms = extract_fs_rooms(fs_svg)
-    bms_rooms = extract_bms_rooms(bms_svg)
-    
-    aligned_polys, bms_bounds, fs_mirrored, man_trans = align_floor_plans(fs_rooms, bms_rooms, identifier=identifier, manual_transform=manual_transform)
-    
-    export_mapping, transform_data = build_and_save_html(aligned_polys, bms_bounds, fs_rooms, bms_rooms, fs_mirrored, output_filename, identifier, man_trans)
-    
-    return export_mapping, transform_data
+    return export_mapping
 
 def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
     wb = openpyxl.Workbook()
@@ -528,7 +505,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
 
-def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, manual_alignments_path=None, manual_mappings_path=None):
+def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None):
     if not os.path.exists(fs_dir):
         print(f"❌ Error: Floor Scope directory not found at '{fs_dir}'")
         return
@@ -559,74 +536,94 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, manu
         identifier = identifier[:-4]
         bms_files_dict[identifier] = f
 
-    matched_pairs = {}
+    fs_to_bms = {}
     unmapped_bms = []
 
     for bms_ident, bms_file in bms_files_dict.items():
         fs_target = bms_ident
-        
         if manual_mappings and bms_ident in manual_mappings:
             mapping_data = manual_mappings[bms_ident]
-            exec_flag = mapping_data['execute']
-            
-            if exec_flag in ['BLACKLIST', 'NO', 'TBD']:
-                continue 
-                
-            if mapping_data['fs_map']:
-                fs_target = mapping_data['fs_map']
+            if mapping_data['execute'] in ['BLACKLIST', 'NO', 'TBD']: continue
+            if mapping_data['fs_map']: fs_target = mapping_data['fs_map']
                 
         if fs_target in fs_files_dict:
-            matched_pairs[bms_ident] = {
-                'fs': fs_files_dict[fs_target],
-                'bms': bms_file
-            }
+            if fs_target not in fs_to_bms: fs_to_bms[fs_target] = []
+            fs_to_bms[fs_target].append((bms_ident, bms_file))
         else:
             unmapped_bms.append(bms_file)
-
-    if test_identifiers:
-        matched_pairs = {k: v for k, v in matched_pairs.items() if k in test_identifiers}
-        if not matched_pairs:
-            print(f"⚠️ None of the requested test identifiers ({', '.join(test_identifiers)}) were found in the directories.")
-            return
+            
+    if target_floor:
+        filtered_fs_to_bms = {}
+        if target_floor in fs_to_bms:
+            filtered_fs_to_bms[target_floor] = fs_to_bms[target_floor]
+        else:
+            for fst, bms_list in fs_to_bms.items():
+                for bms_id, bms_f in bms_list:
+                    if bms_id == target_floor:
+                        filtered_fs_to_bms[fst] = [(bms_id, bms_f)]
+                        break
+        fs_to_bms = filtered_fs_to_bms
 
     all_floor_mappings = {}
     all_transforms = {}
     successful_matches = 0
 
-    total_valid_pairs = len(matched_pairs)
-    current_pair_num = 0
+    total_groups = len(fs_to_bms)
+    current_group_num = 0
 
-    for identifier, paths in matched_pairs.items():
-        current_pair_num += 1
-        print(f"\n🔄 Processing pair ({current_pair_num}/{total_valid_pairs}): {identifier}...")
+    for fs_ident, bms_list in fs_to_bms.items():
+        current_group_num += 1
+        print(f"\n🔄 Processing group ({current_group_num}/{total_groups}): {fs_ident} with {len(bms_list)} sub-plan(s)...")
         
-        fs_path = os.path.join(fs_dir, paths['fs'])
-        bms_path = os.path.join(bms_dir, paths['bms'])
-        
+        fs_path = os.path.join(fs_dir, fs_files_dict[fs_ident])
         with open(fs_path, 'r', encoding='utf-8') as f1:
             fs_data = f1.read()
-        with open(bms_path, 'r', encoding='utf-8') as f2:
-            bms_data = f2.read()
+        fs_rooms = extract_fs_rooms(fs_data)
+        
+        bms_layers_data = {}
+        for bms_id, bms_file in bms_list:
+            bms_path = os.path.join(bms_dir, bms_file)
+            with open(bms_path, 'r', encoding='utf-8') as f2:
+                bms_data = f2.read()
+            bms_rooms = extract_bms_rooms(bms_data)
+            
+            manual_transform = manual_alignments.get(bms_id)
+            fs_mirrored, bms_bounds, bms_rooms_aligned, man_trans = align_floor_plans(fs_rooms, bms_rooms, manual_transform=manual_transform)
+            
+            all_transforms[bms_id] = man_trans if man_trans else {'translate_x': 0, 'translate_y': 0, 'scale_aspect': 1, 'scale_x': 1, 'scale_y': 1, 'rotate': 0}
+            
+            # Extract raw points from BMS for the UI to use in its matrix math
+            raw_pts = []
+            for item in bms_rooms.values():
+                geoms_to_check = item['poly'].geoms if item['poly'].geom_type == 'MultiPolygon' else [item['poly']]
+                for p in geoms_to_check:
+                    if not p.is_empty:
+                        raw_pts.extend([[pt[0], pt[1]] for pt in p.exterior.coords])
+            
+            raw_bounds = get_bounds(bms_rooms)
+            bms_cx = (raw_bounds[0] + raw_bounds[1]) / 2.0
+            bms_cy = (raw_bounds[2] + raw_bounds[3]) / 2.0
+            
+            bms_layers_data[bms_id] = {
+                'bounds': bms_bounds,
+                'rooms_aligned': bms_rooms_aligned,
+                'rooms_raw': bms_rooms,
+                'transform': all_transforms[bms_id],
+                'cx': bms_cx,
+                'cy': bms_cy,
+                'raw_pts': raw_pts
+            }
 
-        output_filename = os.path.join(output_dir, f"{identifier}.html")
-        manual_transform = manual_alignments.get(identifier)
-
+        output_filename = os.path.join(output_dir, f"{fs_ident}.html")
         try:
-            export_data, transform_data = generate_interactive_html(
-                fs_data, 
-                bms_data, 
-                output_filename=output_filename,
-                identifier=identifier,
-                manual_transform=manual_transform
-            )
-            all_floor_mappings[identifier] = export_data
-            all_transforms[identifier] = transform_data
-            successful_matches += 1
+            export_data = build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident)
+            all_floor_mappings[fs_ident] = export_data
+            successful_matches += len(bms_list)
             print(f"✅ Generated Interactive HTML: {output_filename}")
         except Exception as e:
-            print(f"❌ Failed processing {identifier}: {e}")
+            print(f"❌ Failed processing {fs_ident}: {e}")
             
-    if not test_identifiers and (all_floor_mappings or unmapped_bms):
+    if not target_floor and (all_floor_mappings or unmapped_bms):
         xlsx_path = os.path.join(output_dir, "master_mapping_report.xlsx")
         generate_xlsx_report(all_floor_mappings, unmapped_bms, xlsx_path)
 
@@ -640,11 +637,11 @@ def process_directories(fs_dir, bms_dir, output_dir, test_identifiers=None, manu
     print("\n" + "="*50)
     print("📊 PROCESSING SUMMARY")
     print("="*50)
-    if not test_identifiers:
+    if not target_floor:
         print(f"📁 Floor Scope folder: {len(fs_files)} valid SVG file(s) found.")
         print(f"📁 BMS folder:         {len(bms_files)} valid SVG file(s) found.")
     print(f"✅ Successfully paired and processed: {successful_matches} file(s).")
-    if not test_identifiers:
+    if not target_floor:
         print(f"⚠️ Unmapped BMS files: {len(unmapped_bms)}")
     print("="*50)
 
@@ -656,13 +653,12 @@ def str2bool(v):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Unify Floorscope and BMS floor plans.")
-    parser.add_argument('--test', nargs='+', help="List of identifiers to process (comma or space separated)")
     parser.add_argument('--manual_alignments', type=str, default=None, help="Path to manual_alignments.xlsx file to bypass auto-alignment")
     parser.add_argument('--manual_mappings', type=str, default=None, help="Path to manual_mappings.xlsx file to override auto-pairing or blacklist floors")
     parser.add_argument('--single_floor_match', type=str2bool, default=False, help="Prompt for a single floor code to process and ignore all others")
     args = parser.parse_args()
 
-    test_identifiers = []
+    target_floor = None
     
     if args.single_floor_match:
         floor_code = input("\nEnter the floor code to match (e.g., US-MTV-1015-1): ").strip()
@@ -670,17 +666,12 @@ if __name__ == "__main__":
             if floor_code.lower().startswith('bms_'): floor_code = floor_code[4:]
             if floor_code.lower().startswith('floorscope_'): floor_code = floor_code[11:]
             if floor_code.lower().endswith('.svg'): floor_code = floor_code[:-4]
-            test_identifiers = [floor_code]
+            target_floor = floor_code
         else:
             print("❌ No floor code entered. Exiting.")
             exit(1)
             
-    elif args.test:
-        combined = " ".join(args.test)
-        test_identifiers = [x.strip() for x in combined.replace(',', ' ').split() if x.strip()]
-
-    # Explicitly define directories
-    root_dir = "/usr/local/google/home/aadalen/Documents/floor-plan-overlay"
+    root_dir = os.path.dirname(os.path.abspath(__file__))
     fs_dir = os.path.join(root_dir, "floorscope_svgs")
     bms_dir = os.path.join(root_dir, "bms_svgs")
     out_dir = os.path.join(root_dir, "interactive_floor_plans")
@@ -699,7 +690,7 @@ if __name__ == "__main__":
         fs_dir, 
         bms_dir, 
         out_dir, 
-        test_identifiers, 
+        target_floor, 
         active_alignments_path,
         args.manual_mappings
     )

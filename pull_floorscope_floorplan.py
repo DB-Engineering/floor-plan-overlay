@@ -253,14 +253,6 @@ def main():
         required=False, 
         help="Optional path to an Excel file containing 'floor_name', 'floorscope_mapping', and 'execute_mapping' columns."
     )
-    
-    parser.add_argument(
-        "--generate_extraction_results", 
-        type=str,
-        choices=["true", "false", "True", "False"],
-        default="false",
-        help="Set to 'true' to generate the floorscope_extraction_results.xlsx summary file."
-    )
 
     parser.add_argument(
         "--single_floor_pull", 
@@ -467,32 +459,6 @@ def main():
                         if old_stats["floor_name"] == f_name:
                             execution_summary[idx] = retry_stats
                             break
-            
-            # --- GENERATE EXCEL EXPORT SUMMARY ---
-            if args.generate_extraction_results.lower() == 'true':
-                export_data = []
-                for stats in execution_summary:
-                    if stats["status"] == "success":
-                        pull_status = "YES"
-                    elif stats["status"] == "skipped":
-                        pull_status = "SKIPPED"
-                    else:
-                        pull_status = "NO"
-                        
-                    export_data.append({
-                        "floor_name": stats["floor_name"],
-                        "mapped_to": stats["mapped_target"],
-                        "successful_svg_pull": pull_status,
-                        "error_reason": stats["error_msg"] if stats["status"] not in ["success", "skipped"] else ""
-                    })
-
-                if export_data:
-                    df_export = pd.DataFrame(export_data)
-                    export_file_path = os.path.join(output_dir, "floorscope_extraction_results.xlsx")
-                    df_export.to_excel(export_file_path, index=False)
-                    print(f"\n[+] Detailed floor extraction results saved to: {export_file_path}")
-            else:
-                print("\n[i] Excel results summary generation skipped (--generate_extraction_results is not set to true).")
 
             # Print the final summary report
             print_summary(execution_summary)
