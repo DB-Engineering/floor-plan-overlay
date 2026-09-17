@@ -1071,15 +1071,16 @@
                         // Merge the parent's global memory into this child's local memory
                         sessionAlignments = Object.assign(sessionAlignments, parentAlignments);
                         
-                        // Loop through ALL subplans on this floor and restore their saved coordinates
+                        let updated = false;
                         for (let bmsId in bmsConfigs) {
                             if (parentAlignments[bmsId]) {
                                 bmsConfigs[bmsId].transform = JSON.parse(JSON.stringify(parentAlignments[bmsId]));
+                                updated = true;
                             }
                         }
                         
                         // Refresh the UI for the currently visible subplan
-                        if (activeMode && parentAlignments[activeMode]) {
+                        if (updated && activeMode) {
                             applyAlignMode(activeMode); 
                         }
                     }
@@ -1220,7 +1221,6 @@
                 
                 for (let fsId of Object.keys(currentMapping).sort()) {
                     let mappedZones = currentMapping[fsId];
-                    if (mappedZones.length === 1 && mappedZones[0] === "Not Served") continue;
                     
                     let shortFsId = fsId;
                     if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
@@ -1232,11 +1232,15 @@
                         spaceId = buildingPrefix + "-" + shortFsId;
                     }
                     
-                    mappedZones.forEach(eq => {
-                        if (eq && eq !== "Not Served") {
-                            rows.push([spaceId, eq, floorVal]);
-                        }
-                    });
+                    if (mappedZones.length === 1 && mappedZones[0] === "Not Served") {
+                        rows.push([spaceId, "Not Served", floorVal]);
+                    } else {
+                        mappedZones.forEach(eq => {
+                            if (eq && eq !== "Not Served") {
+                                rows.push([spaceId, eq, floorVal]);
+                            }
+                        });
+                    }
                 }
                 
                 if (rows.length === 1) { alert("No valid mappings to export."); return; }
@@ -1322,6 +1326,9 @@
                 const workbook = XLSX.utils.book_new();
                 XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
                 XLSX.writeFile(workbook, "all_alignments.xlsx");
+
+                // Tell the parent window the download was successful so it clears the exit warning
+                window.parent.postMessage({ type: 'DOWNLOAD_COMPLETE' }, '*');
             }
 
             let lastS = 1, lastSx = 1, lastSy = 1, lastR = 0;
@@ -1383,6 +1390,8 @@
                 let ty = inputTy;
 
                 if (event && event.target) {
+                    setDirty(true); 
+
                     const elId = event.target.id;
                     const oldMetrics = getTransformMetrics(bmsId, lastS, lastSx, lastSy, lastR, tx, ty);
                     const newMetrics = getTransformMetrics(bmsId, s, sx, sy, r, tx, ty);
@@ -1409,8 +1418,6 @@
                         document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
                         document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
                         autoAdjusting = false;
-                        
-                        setDirty(true); // User made a change, mark as dirty
                     }
                 }
 
@@ -1446,7 +1453,6 @@
                 const savedAlignments = getSavedAlignments();
                 let targetTf;
                 
-                // If the user has a saved alignment for this floor, use it. Otherwise, use the initial load state.
                 if (savedAlignments && savedAlignments[activeMode]) {
                     targetTf = savedAlignments[activeMode];
                 } else {
@@ -1469,7 +1475,7 @@
 
                 bmsConfigs[activeMode].transform = JSON.parse(JSON.stringify(targetTf));
                 
-                setDirty(false); // Resetting back to a saved state makes it clean again
+                setDirty(false); 
                 updateTransform();
             }
 

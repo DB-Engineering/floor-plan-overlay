@@ -219,10 +219,19 @@
         
         let currentIndex = -1; // Keep track of the currently loaded floor plan
         
-        // --- NEW: Global memory & unsaved changes tracker ---
+        // --- Global memory & unsaved changes tracker ---
         let globalSessionAlignments = {};
         let isChildDirty = false;
+        let hasUndownloadedChanges = false; // Tracks if they saved but didn't download
         let pendingIndex = -1; // Holds the requested destination if interrupted by the modal
+
+        // Intercept tab close / page refresh if there are unsaved or undownloaded changes
+        window.addEventListener('beforeunload', (event) => {
+            if (isChildDirty || hasUndownloadedChanges) {
+                event.preventDefault();
+                event.returnValue = ''; // Required by Chrome to trigger the generic warning prompt
+            }
+        });
 
         // Listen for messages from the child iframe
         window.addEventListener('message', (event) => {
@@ -238,13 +247,18 @@
                 case 'SAVE_ALIGNMENTS':
                     // Merge new alignments into our parent memory bank
                     Object.assign(globalSessionAlignments, event.data.alignments);
-                    isChildDirty = false; // It's saved now
+                    isChildDirty = false; // It's saved in memory now...
+                    hasUndownloadedChanges = true; // ...but it needs to be downloaded!
                     
                     // If the save was triggered by the custom modal, automatically proceed to next floor
                     if (pendingIndex !== -1) {
                         loadFile(pendingIndex);
                         pendingIndex = -1;
                     }
+                    break;
+                case 'DOWNLOAD_COMPLETE':
+                    // The user successfully downloaded the file, so it's safe to close the tab
+                    hasUndownloadedChanges = false;
                     break;
                 case 'REQUEST_ALIGNMENTS':
                     // The child iframe just loaded and is asking for its saved alignments
