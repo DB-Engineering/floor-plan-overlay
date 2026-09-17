@@ -77,7 +77,6 @@ def extract_fs_rooms(svg_content):
             "Layer": "Floor Scope",
             "Room ID": room_id,
             "Space Class": cls_match.group(1) if cls_match else "N/A",
-            "Assigned": ppl_match.group(1) if ppl_match and ppl_match.group(1) else "None",
             "Title": title_match.group(1).replace('\n', ' | ') if title_match else ""
         }
         
@@ -143,8 +142,7 @@ def extract_bms_rooms(svg_content):
             data = {
                 "Layer": "BMS HVAC",
                 "Zone ID": room_id,
-                "Data Name": name_match.group(1) if name_match else "N/A",
-                "Text Label": txt_match.group(1).strip() if txt_match else "N/A"
+                "Data Name": name_match.group(1) if name_match else "N/A"
             }
             
             if room_id in rooms:
@@ -362,7 +360,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     global_bms_min_x, global_bms_max_x = float('inf'), -float('inf')
     global_bms_min_y, global_bms_max_y = float('inf'), -float('inf')
     
-    # Process Overlaps (Python uses the mathematically aligned geometries)
     for bms_id, layer_data in bms_layers_data.items():
         bms_rooms_aligned = layer_data['rooms_aligned']
         bms_rooms_raw = layer_data['rooms_raw']
@@ -381,7 +378,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                     if (overlap_area / fs_poly.area > 0.50) or (overlap_area / bms_poly.area > 0.50):
                         master_mapping[fs_id].add(rm_id)
                         
-        # Render HTML (Browser uses the raw geometries and applies CSS transforms)
         svg_elements = []
         for rm_id, item in bms_rooms_raw.items():
             label = rm_id.split('_')[-1]
@@ -431,7 +427,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
         else:
             bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{bms_id}\')">{bms_id}</a>' for bms_id in final_mapping[fs_id]]
-            # FIX: Used standard python formatting for the link join
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
         
         export_mapping.append((short_fs_id, ", ".join(final_mapping[fs_id])))
@@ -450,19 +445,17 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     with open("interactive_template.html", "r", encoding="utf-8") as f:
         html_template = f.read()
 
-    # FIX: Restored fs_cx, fs_cy, and fs_all_pts_json
-    html_content = html_template.format(
-        building_prefix=fs_ident,
-        bms_svg_groups="\n".join(bms_svg_groups),
-        fs_svg_elements="\n".join(fs_svg_elements),
-        viewbox=viewbox,
-        table_rows="\n".join(table_rows),
-        fs_cx=fs_cx,
-        fs_cy=fs_cy,
-        fs_all_pts_json=fs_all_pts_json,
-        mapping_json=mapping_json,
-        bms_configs_json=bms_configs_json
-    )
+    html_content = html_template \
+        .replace("{building_prefix}", str(fs_ident)) \
+        .replace("{bms_svg_groups}", "\n".join(bms_svg_groups)) \
+        .replace("{fs_svg_elements}", "\n".join(fs_svg_elements)) \
+        .replace("{viewbox}", str(viewbox)) \
+        .replace("{table_rows}", "\n".join(table_rows)) \
+        .replace("{fs_cx}", str(fs_cx)) \
+        .replace("{fs_cy}", str(fs_cy)) \
+        .replace("{fs_all_pts_json}", str(fs_all_pts_json)) \
+        .replace("{mapping_json}", str(mapping_json)) \
+        .replace("{bms_configs_json}", str(bms_configs_json))
 
     with open(output_filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
@@ -592,7 +585,6 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
             
             all_transforms[bms_id] = man_trans if man_trans else {'translate_x': 0, 'translate_y': 0, 'scale_aspect': 1, 'scale_x': 1, 'scale_y': 1, 'rotate': 0}
             
-            # Extract raw points from BMS for the UI to use in its matrix math
             raw_pts = []
             for item in bms_rooms.values():
                 geoms_to_check = item['poly'].geoms if item['poly'].geom_type == 'MultiPolygon' else [item['poly']]
@@ -630,9 +622,40 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     for identifier, data in all_transforms.items():
         manual_alignments[identifier] = data
 
-    js_content = f"const ALL_ALIGNMENTS = {json.dumps(manual_alignments)};"
+    # ---------------------------------------------------------
+    # JS Injection to bypass x20 inline CSP restrictions
+    # ---------------------------------------------------------
+    js_content = (
+        f"const ALL_ALIGNMENTS = {json.dumps(manual_alignments)};\n\n"
+        "// Event listeners injected to bypass x20 inline CSP restrictions\n"
+        "document.addEventListener('DOMContentLoaded', function() {\n"
+        "    const dlBtn = document.getElementById('download-alignments-btn');\n"
+        "    if (dlBtn) {\n"
+        "        dlBtn.addEventListener('click', function() {\n"
+        "            if (typeof downloadXLSX === 'function') downloadXLSX();\n"
+        "        });\n"
+        "    }\n"
+        "    const exportBtn = document.getElementById('btn-export-table');\n"
+        "    if (exportBtn) {\n"
+        "        exportBtn.addEventListener('click', function() {\n"
+        "            if (typeof exportTableXLSX === 'function') exportTableXLSX();\n"
+        "        });\n"
+        "    }\n"
+        "});\n"
+    )
     with open(os.path.join(output_dir, "all_alignments_data.js"), "w", encoding="utf-8") as f:
         f.write(js_content)
+
+    # ---------------------------------------------------------
+    # Generate .x20 config to bypass x20 iframe & CSP sandboxing
+    # ---------------------------------------------------------
+    x20_config = {
+        "headers": {
+            "Content-Security-Policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:;"
+        }
+    }
+    with open(os.path.join(output_dir, ".x20"), "w", encoding="utf-8") as f:
+        json.dump(x20_config, f, indent=2)
 
     print("\n" + "="*50)
     print("📊 PROCESSING SUMMARY")

@@ -122,6 +122,30 @@
         .dropdown-item { color: white; padding: 10px 12px; text-decoration: none; display: block; text-align: left; cursor: pointer; font-size: 14px; border-bottom: 1px solid #444; }
         .dropdown-item:last-child { border-bottom: none; }
         .dropdown-item:hover { background-color: #0066ff; }
+        
+        /* ---------------- CUSTOM MODAL STYLES ---------------- */
+        .modal-overlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); z-index: 1000; align-items: center; justify-content: center;
+        }
+        .modal-box {
+            background: #333; padding: 25px 30px; border-radius: 8px;
+            text-align: center; max-width: 420px; box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            border: 1px solid #555;
+        }
+        .modal-box h3 { margin-top: 0; color: #fff; font-size: 20px; }
+        .modal-box p { color: #ccc; font-size: 14px; margin-bottom: 25px; line-height: 1.5; }
+        .modal-buttons { display: flex; justify-content: center; gap: 10px; }
+        .modal-btn {
+            padding: 10px 16px; border: none; border-radius: 4px;
+            cursor: pointer; font-weight: bold; font-size: 13px; transition: 0.2s;
+        }
+        .btn-save-cont { background: #0066ff; color: white; }
+        .btn-save-cont:hover { background: #005ce6; }
+        .btn-discard { background: #dc3545; color: white; }
+        .btn-discard:hover { background: #c82333; }
+        .btn-cancel { background: #555; color: white; }
+        .btn-cancel:hover { background: #666; }
     </style>
 </head>
 <body>
@@ -167,6 +191,19 @@
         </div>
         <iframe id="iframe-container" src=""></iframe>
     </div>
+    
+    <!-- UNSAVED CHANGES MODAL -->
+    <div id="unsavedModal" class="modal-overlay">
+        <div class="modal-box">
+            <h3>Unsaved Alignments</h3>
+            <p>You have made manual alignment changes. Would you like to save them before switching to a new floor plan?</p>
+            <div class="modal-buttons">
+                <button id="modal-btn-save" class="modal-btn btn-save-cont">Save & Continue</button>
+                <button id="modal-btn-discard" class="modal-btn btn-discard">Discard Changes</button>
+                <button id="modal-btn-cancel" class="modal-btn btn-cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
 
     <script>
         // The python script will inject the JSON array here
@@ -178,8 +215,82 @@
         
         const prevBtn = document.getElementById('prevBtn');
         const nextBtn = document.getElementById('nextBtn');
+        const unsavedModal = document.getElementById('unsavedModal');
         
         let currentIndex = -1; // Keep track of the currently loaded floor plan
+        
+        // --- NEW: Global memory & unsaved changes tracker ---
+        let globalSessionAlignments = {};
+        let isChildDirty = false;
+        let pendingIndex = -1; // Holds the requested destination if interrupted by the modal
+
+        // Listen for messages from the child iframe
+        window.addEventListener('message', (event) => {
+            if (!event.data || !event.data.type) return;
+            
+            switch(event.data.type) {
+                case 'MARK_DIRTY':
+                    isChildDirty = true;
+                    break;
+                case 'MARK_CLEAN':
+                    isChildDirty = false;
+                    break;
+                case 'SAVE_ALIGNMENTS':
+                    // Merge new alignments into our parent memory bank
+                    Object.assign(globalSessionAlignments, event.data.alignments);
+                    isChildDirty = false; // It's saved now
+                    
+                    // If the save was triggered by the custom modal, automatically proceed to next floor
+                    if (pendingIndex !== -1) {
+                        loadFile(pendingIndex);
+                        pendingIndex = -1;
+                    }
+                    break;
+                case 'REQUEST_ALIGNMENTS':
+                    // The child iframe just loaded and is asking for its saved alignments
+                    if (iframe.contentWindow) {
+                        iframe.contentWindow.postMessage({
+                            type: 'PROVIDE_ALIGNMENTS',
+                            alignments: globalSessionAlignments
+                        }, '*');
+                    }
+                    break;
+            }
+        });
+
+        // Wrapper function to check for unsaved changes before switching floors
+        function tryLoadFile(index) {
+            if (isChildDirty) {
+                pendingIndex = index;
+                unsavedModal.style.display = 'flex';
+            } else {
+                loadFile(index);
+            }
+        }
+        
+        // --- MODAL BUTTON LOGIC ---
+        document.getElementById('modal-btn-save').addEventListener('click', () => {
+            unsavedModal.style.display = 'none';
+            // Ping the child iframe and force it to execute its saveAlignment() function
+            if (iframe.contentWindow) {
+                iframe.contentWindow.postMessage({ type: 'FORCE_SAVE' }, '*');
+            }
+        });
+
+        document.getElementById('modal-btn-discard').addEventListener('click', () => {
+            unsavedModal.style.display = 'none';
+            isChildDirty = false;
+            if (pendingIndex !== -1) {
+                loadFile(pendingIndex);
+                pendingIndex = -1;
+            }
+        });
+
+        document.getElementById('modal-btn-cancel').addEventListener('click', () => {
+            unsavedModal.style.display = 'none';
+            pendingIndex = -1;
+        });
+        // ----------------------------------------------------
 
         function loadFile(index) {
             if (files.length === 0 || index < 0 || index >= files.length) return;
@@ -204,11 +315,11 @@
 
         // Button click event listeners
         prevBtn.addEventListener('click', () => {
-            if (currentIndex > 0) loadFile(currentIndex - 1);
+            if (currentIndex > 0) tryLoadFile(currentIndex - 1);
         });
 
         nextBtn.addEventListener('click', () => {
-            if (currentIndex < files.length - 1) loadFile(currentIndex + 1);
+            if (currentIndex < files.length - 1) tryLoadFile(currentIndex + 1);
         });
 
         // Global Keyboard navigation
@@ -220,9 +331,9 @@
             if (document.activeElement.tagName === 'INPUT') return;
 
             if (e.key === 'ArrowLeft') {
-                if (currentIndex > 0) loadFile(currentIndex - 1);
+                if (currentIndex > 0) tryLoadFile(currentIndex - 1);
             } else if (e.key === 'ArrowRight') {
-                if (currentIndex < files.length - 1) loadFile(currentIndex + 1);
+                if (currentIndex < files.length - 1) tryLoadFile(currentIndex + 1);
             }
         });
 
@@ -253,7 +364,7 @@
                         // Use mousedown instead of click so it fires before the input's blur event
                         div.onmousedown = function() {
                             const index = files.indexOf(match);
-                            loadFile(index);
+                            tryLoadFile(index);
                             dropdown.style.display = 'none';
                         };
                         dropdown.appendChild(div);
