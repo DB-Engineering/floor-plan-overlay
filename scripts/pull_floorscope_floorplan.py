@@ -274,8 +274,15 @@ def main():
         format="%(asctime)s [%(levelname)s] %(message)s"
     )
 
-    # Output directory for raw SVGs
-    output_dir = "./floorscope_svgs"
+    # ---------------------------------------------------------
+    # Update Output Directory Pathing
+    # ---------------------------------------------------------
+    # Get the directory where this script is located (.../floor-plan-overlay/scripts)
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    
+    # Set the output directory to be one level up, in the main project folder
+    output_dir = os.path.join(script_dir, "..", "floorscope_svgs")
+    output_dir = os.path.abspath(output_dir) # Normalizes the path to remove '..'
     
     # Completely remove the old directory if it exists to avoid mixing data
     # (Skip this if we are just pulling a single floor, so we don't wipe existing data)

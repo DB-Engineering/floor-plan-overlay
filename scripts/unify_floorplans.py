@@ -442,7 +442,12 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     if padding <= 0: padding = 10
     viewbox = f"{vb_min_x - padding} {vb_min_y - padding} {width + padding*2} {height + padding*2}"
 
-    with open("interactive_template.html", "r", encoding="utf-8") as f:
+    # Resolving path dynamically to html_templates/interactive_template.html
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(script_dir)
+    template_path = os.path.join(project_root, "html_templates", "interactive_template.html")
+
+    with open(template_path, "r", encoding="utf-8") as f:
         html_template = f.read()
 
     html_content = html_template \
@@ -497,6 +502,40 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
                     
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
+
+def create_viewer(output_dir):
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(script_dir)
+    
+    template_path = os.path.join(project_root, "html_templates", "viewer_template.html")
+    
+    if not os.path.exists(output_dir):
+        print(f"❌ Directory not found: {output_dir}")
+        return
+
+    if not os.path.exists(template_path):
+        print(f"❌ Template file not found: {template_path}")
+        return
+
+    html_files = sorted([f for f in os.listdir(output_dir) if f.endswith('.html') and f != 'viewer.html'])
+
+    if not html_files:
+        print("⚠️ No HTML floor plans found to add to the viewer.")
+        return
+
+    js_array = json.dumps(html_files)
+
+    with open(template_path, "r", encoding='utf-8') as f:
+        html_content = f.read()
+
+    html_content = html_content.replace("__JS_ARRAY__", js_array)
+
+    output_path = os.path.join(output_dir, "viewer.html")
+    with open(output_path, "w", encoding='utf-8') as f:
+        f.write(html_content)
+
+    print(f"✅ Viewer created successfully!")
+    print(f"Open this file in your browser: {output_path}")
 
 def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None):
     if not os.path.exists(fs_dir):
@@ -622,9 +661,6 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     for identifier, data in all_transforms.items():
         manual_alignments[identifier] = data
 
-    # ---------------------------------------------------------
-    # JS Injection to bypass x20 inline CSP restrictions
-    # ---------------------------------------------------------
     js_content = (
         f"const ALL_ALIGNMENTS = {json.dumps(manual_alignments)};\n"
         f"const ALL_BASELINE_MAPPINGS = {json.dumps(all_floor_mappings)};\n\n"
@@ -653,9 +689,6 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     with open(os.path.join(output_dir, "all_alignments_data.js"), "w", encoding="utf-8") as f:
         f.write(js_content)
 
-    # ---------------------------------------------------------
-    # Generate .x20 config to bypass x20 iframe & CSP sandboxing
-    # ---------------------------------------------------------
     x20_config = {
         "headers": {
             "Content-Security-Policy": "default-src 'self' 'unsafe-inline' 'unsafe-eval' https: data: blob:;"
@@ -674,6 +707,7 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     if not target_floor:
         print(f"⚠️ Unmapped BMS files: {len(unmapped_bms)}")
     print("="*50)
+    create_viewer(output_dir)
 
 def str2bool(v):
     if isinstance(v, bool): return v
@@ -682,45 +716,29 @@ def str2bool(v):
     else: raise argparse.ArgumentTypeError('Boolean value expected.')
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Unify Floorscope and BMS floor plans.")
-    parser.add_argument('--manual_alignments', type=str, default=None, help="Path to manual_alignments.xlsx file to bypass auto-alignment")
-    parser.add_argument('--manual_mappings', type=str, default=None, help="Path to manual_mappings.xlsx file to override auto-pairing or blacklist floors")
-    parser.add_argument('--single_floor_match', type=str2bool, default=False, help="Prompt for a single floor code to process and ignore all others")
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    project_root = os.path.dirname(script_dir)
+    
+    parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
+    
+    # -------------------------------------------------------------
+    # Updated default locations dynamically resolved from project_root
+    # -------------------------------------------------------------
+    parser.add_argument('--fs_dir', default=os.path.join(project_root, "floorscope_svgs"))
+    parser.add_argument('--bms_dir', default=os.path.join(project_root, "bms_svgs"))
+    parser.add_argument('--output_dir', default=os.path.join(project_root, "interactive_floor_plans"))
+    
+    parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
+    parser.add_argument('--manual_alignments', default=os.path.join(project_root, "manual_alignments.json"), help="Path to manual alignments JSON")
+    parser.add_argument('--manual_mappings', default=os.path.join(project_root, "manual_mappings.json"), help="Path to manual mappings JSON")
+    
     args = parser.parse_args()
 
-    target_floor = None
-    
-    if args.single_floor_match:
-        floor_code = input("\nEnter the floor code to match (e.g., US-MTV-1015-1): ").strip()
-        if floor_code:
-            if floor_code.lower().startswith('bms_'): floor_code = floor_code[4:]
-            if floor_code.lower().startswith('floorscope_'): floor_code = floor_code[11:]
-            if floor_code.lower().endswith('.svg'): floor_code = floor_code[:-4]
-            target_floor = floor_code
-        else:
-            print("❌ No floor code entered. Exiting.")
-            exit(1)
-            
-    root_dir = os.path.dirname(os.path.abspath(__file__))
-    fs_dir = os.path.join(root_dir, "floorscope_svgs")
-    bms_dir = os.path.join(root_dir, "bms_svgs")
-    out_dir = os.path.join(root_dir, "interactive_floor_plans")
-    
-    if not args.single_floor_match:
-        if os.path.exists(out_dir):
-            print(f"🧹 Clearing previous outputs to prevent data mixing...")
-            shutil.rmtree(out_dir)
-            
-    os.makedirs(out_dir, exist_ok=True)
-    
-    default_alignments_path = os.path.join(root_dir, "all_alignments.xlsx")
-    active_alignments_path = args.manual_alignments if args.manual_alignments else default_alignments_path
-
     process_directories(
-        fs_dir, 
-        bms_dir, 
-        out_dir, 
-        target_floor, 
-        active_alignments_path,
-        args.manual_mappings
+        fs_dir=args.fs_dir,
+        bms_dir=args.bms_dir,
+        output_dir=args.output_dir,
+        target_floor=args.target_floor,
+        manual_alignments_path=args.manual_alignments,
+        manual_mappings_path=args.manual_mappings
     )

@@ -546,7 +546,9 @@ def main():
     else:
         bms_username, bms_password = None, None
 
-    output_dir = "./bms_svgs"
+    # Calculate absolute paths based on this script's location
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    output_dir = os.path.abspath(os.path.join(script_dir, "..", "bms_svgs"))
     
     # Wipe the directory clean on a full crawl to prevent mixing old and new data
     if not single_floor_pull and os.path.exists(output_dir):
