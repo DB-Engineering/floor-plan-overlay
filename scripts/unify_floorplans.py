@@ -167,7 +167,15 @@ def load_manual_alignments(file_path):
         for row in ws.iter_rows(min_row=2, values_only=True):
             if not row[0]: continue
             data = dict(zip(headers, row))
-            alignments[str(data.get('floor_name', ''))] = {
+            
+            # Clean up the floor name so it always matches the internal bms_id
+            floor_name = str(data.get('floor_name', '')).strip()
+            if floor_name.lower().startswith('bms_'): 
+                floor_name = floor_name[4:]
+            if floor_name.lower().endswith('.svg'): 
+                floor_name = floor_name[:-4]
+                
+            alignments[floor_name] = {
                 'translate_x': float(data.get('translate_x', 0) or 0),
                 'translate_y': float(data.get('translate_y', 0) or 0),
                 'scale_aspect': float(data.get('scale_aspect', 1) or 1),
@@ -191,18 +199,24 @@ def load_manual_mappings(file_path):
         ws = wb.active
         headers = [str(cell.value).strip().lower() if cell.value else "" for cell in ws[1]]
         
-        if 'floor_name' not in headers or 'execute_mapping' not in headers:
-            print(f"⚠️ Warning: 'floor_name' or 'execute_mapping' missing in {file_path}")
+        # Check for either header variation
+        fn_idx = -1
+        if 'bms_floor_name' in headers:
+            fn_idx = headers.index('bms_floor_name')
+        elif 'floor_name' in headers:
+            fn_idx = headers.index('floor_name')
+            
+        ex_idx = headers.index('execute_mapping') if 'execute_mapping' in headers else -1
+        fs_idx = headers.index('floorscope_mapping') if 'floorscope_mapping' in headers else -1
+        
+        if fn_idx == -1 or ex_idx == -1:
+            print(f"⚠️ Warning: Floor name or 'execute_mapping' missing in {file_path}")
             return mappings
             
-        fn_idx = headers.index('floor_name')
-        fs_idx = headers.index('floorscope_mapping') if 'floorscope_mapping' in headers else -1
-        ex_idx = headers.index('execute_mapping')
-        
         for row in ws.iter_rows(min_row=2, values_only=True):
             floor_name = str(row[fn_idx]).strip() if row[fn_idx] is not None else ""
             fs_map = str(row[fs_idx]).strip() if fs_idx != -1 and row[fs_idx] is not None else ""
-            execute_flag = str(row[ex_idx]).strip().upper() if row[ex_idx] is not None else ""
+            execute_flag = str(row[ex_idx]).strip().upper() if ex_idx != -1 and row[ex_idx] is not None else ""
             
             if floor_name:
                 bms_ident = floor_name
@@ -721,16 +735,15 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
     
-    # -------------------------------------------------------------
-    # Updated default locations dynamically resolved from project_root
-    # -------------------------------------------------------------
     parser.add_argument('--fs_dir', default=os.path.join(project_root, "floorscope_svgs"))
     parser.add_argument('--bms_dir', default=os.path.join(project_root, "bms_svgs"))
     parser.add_argument('--output_dir', default=os.path.join(project_root, "interactive_floor_plans"))
     
     parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
-    parser.add_argument('--manual_alignments', default=os.path.join(project_root, "manual_alignments.json"), help="Path to manual alignments JSON")
-    parser.add_argument('--manual_mappings', default=os.path.join(project_root, "manual_mappings.json"), help="Path to manual mappings JSON")
+    
+    # UPDATE: Changed .json to .xlsx
+    parser.add_argument('--manual_alignments', default=os.path.join(project_root, "manual_alignments.xlsx"), help="Path to manual alignments XLSX")
+    parser.add_argument('--manual_mappings', default=os.path.join(project_root, "manual_mappings.xlsx"), help="Path to manual mappings XLSX")
     
     args = parser.parse_args()
 

@@ -73,8 +73,8 @@ def attach_to_bms_page(playwright):
     return browser, context, page
 
 
-def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversions_list, building_floor_tracker, svg_generated_floors):
-    """Handles the core logic of evaluating the DOM, building the SVG, resolving naming collisions, and saving."""
+def generate_svg_for_floor(action_frame, path_list, output_dir, stats, svg_generated_floors):
+    """Handles the core logic of evaluating the DOM, building the SVG, and saving."""
     frame_body = action_frame.locator("body")
     
     extracted_data = frame_body.evaluate('''() => {
@@ -300,98 +300,12 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversio
         clean_raw_floor = re.sub(r'[^a-zA-Z0-9\-]', '_', floor_name_raw)
         clean_raw_floor = re.sub(r'_+', '_', clean_raw_floor).strip('_')
         
-        safe_floor = clean_raw_floor
-
-        # Checking top-down from 10 to 1 so 'level_10' isn't intercepted by 'level_1'
-        floor_patterns = [
-            (r'tenth_floor|10th_floor|level_10', '10'),
-            (r'ninth_floor|9th_floor|level_9', '9'),
-            (r'eighth_floor|8th_floor|level_8', '8'),
-            (r'seventh_floor|7th_floor|level_7', '7'),
-            (r'sixth_floor|6th_floor|level_6', '6'),
-            (r'fifth_floor|5th_floor|level_5', '5'),
-            (r'fourth_floor|4th_floor|level_4', '4'),
-            (r'third_floor|3rd_floor|level_3', '3'),
-            (r'second_floor|2nd_floor|level_2', '2'),
-            (r'first_floor|1st_floor|level_1', '1'),
-            (r'roof', 'R'),
-            (r'mezzanine', 'M'),
-            (r'basement', 'B')
-        ]
-        
-        safe_floor_lower = safe_floor.lower()
-        for pattern, num_str in floor_patterns:
-            if re.search(pattern, safe_floor_lower):
-                safe_floor = num_str
-                break
-                
-        # Collision Detection & Resolution Logic
-        proposed_full = f"{safe_building}-{safe_floor}"
-        
-        if proposed_full in building_floor_tracker:
-            prev_entry = building_floor_tracker[proposed_full]
-            
-            # Only trigger a collision if the actual original raw floor names are different
-            if prev_entry["original_raw"] != floor_name_raw:
-                if not prev_entry["collided"]:
-                    # Revert the previous file
-                    prev_entry["collided"] = True
-                    old_filepath = prev_entry["filepath"]
-                    new_prev_clean = prev_entry["clean_raw"]
-                    new_prev_filepath = os.path.join(output_dir, f"{safe_building}-{new_prev_clean}.svg")
-                    
-                    if os.path.exists(old_filepath):
-                        os.rename(old_filepath, new_prev_filepath)
-                        print(f" -> Collision detected for {proposed_full}! Renamed existing file to avoid overwrite.")
-                        prev_entry["filepath"] = new_prev_filepath
-                        
-                    # Update previous entry in the conversions_list spreadsheet
-                    for conv in conversions_list:
-                        if conv["bms_building_name"] == prev_entry["building_code"] and conv["bms_original_floor_name"] == prev_entry["original_raw"]:
-                            conv["bms_full_floor_name"] = f"{safe_building}-{prev_entry['original_raw']}"
-                            
-                            # If the previous file was a valid SVG (not a roof), update it in the SVG tracking list
-                            proposed_filename = f"{safe_building}-{safe_floor}.svg"
-                            old_filename = f"{safe_building}-{prev_entry['clean_raw']}.svg"
-                            if proposed_filename in svg_generated_floors:
-                                svg_generated_floors.remove(proposed_filename)
-                                svg_generated_floors.add(old_filename)
-                            break
-                            
-                # Current item inherits collision reverted names
-                final_file_floor = clean_raw_floor
-                final_full_name = f"{safe_building}-{floor_name_raw}"
-            else:
-                # Edge case: Same floor scraped again. Overwrite normally.
-                final_file_floor = safe_floor
-                final_full_name = proposed_full
-        else:
-            # No collision detected
-            final_file_floor = safe_floor
-            final_full_name = proposed_full
-            
-            file_path = os.path.join(output_dir, f"{safe_building}-{final_file_floor}.svg")
-            building_floor_tracker[proposed_full] = {
-                "building_code": building_code,
-                "original_raw": floor_name_raw,
-                "clean_raw": clean_raw_floor,
-                "filepath": file_path,
-                "collided": False
-            }
-        
-        file_path = os.path.join(output_dir, f"{safe_building}-{final_file_floor}.svg")
-        
-        # Log building name, original raw floor name, converted int, and final full name
-        conversions_list.append({
-            "bms_building_name": building_code,
-            "bms_original_floor_name": floor_name_raw,
-            "bms_converted_floor_name": safe_floor,
-            "bms_full_floor_name": final_full_name
-        })
+        final_full_name = f"{safe_building}-{clean_raw_floor}"
+        file_path = os.path.join(output_dir, f"{final_full_name}.svg")
         
         # Prevent SVG generation if the floor is evaluated as a roof
-        if safe_floor == 'R':
-            print(f" -> Identified as a roof ('R'). Skipping SVG generation for: {final_full_name}")
+        if 'roof' in clean_raw_floor.lower() or clean_raw_floor == 'R':
+            print(f" -> Identified as a roof. Skipping SVG generation for: {final_full_name}")
             stats["roofs_skipped"] += 1
         else:
             with open(file_path, "w", encoding="utf-8") as f:
@@ -404,7 +318,7 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, conversio
             svg_generated_floors.add(os.path.basename(file_path))
 
 
-def process_single_server(page, output_dir, server_prefix, stats, conversions_list, building_floor_tracker, svg_generated_floors):
+def process_single_server(page, output_dir, server_prefix, stats, svg_generated_floors):
     """Encapsulates the floor traversal and SVG generation for a single BMS server."""
     try:
         page.wait_for_selector("#navTableFrame", timeout=15000)
@@ -492,8 +406,6 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
                     path_list=target_to_scrape['path'],
                     output_dir=output_dir,
                     stats=stats,
-                    conversions_list=conversions_list,
-                    building_floor_tracker=building_floor_tracker,
                     svg_generated_floors=svg_generated_floors
                 )
 
@@ -529,13 +441,10 @@ def process_single_server(page, output_dir, server_prefix, stats, conversions_li
 
 def main():
     parser = argparse.ArgumentParser(description="BMS Floor Plan SVG Scraper")
-    parser.add_argument("--create_floor_name_conversions", type=str.lower, choices=['true', 'false'], default='false',
-                        help="Set to 'true' to extract and save bms_name_conversions.xlsx")
     parser.add_argument("--single_floor_pull", type=str.lower, choices=['true', 'false'], default='false',
                         help="Set to 'true' to only extract the SVG from the currently open page without navigating.")
     args = parser.parse_args()
     
-    create_conversions = args.create_floor_name_conversions == 'true'
     single_floor_pull = args.single_floor_pull == 'true'
 
     # Only ask for credentials if we actually plan on switching servers
@@ -565,8 +474,6 @@ def main():
         "errors": 0
     }
     
-    conversions_list = []
-    building_floor_tracker = {}
     svg_generated_floors = set()
     
     allowed_server_bases = {get_base_url(url) for url in ALLOWED_SERVERS}
@@ -617,8 +524,6 @@ def main():
                     path_list=path_list,
                     output_dir=output_dir,
                     stats=global_stats,
-                    conversions_list=conversions_list,
-                    building_floor_tracker=building_floor_tracker,
                     svg_generated_floors=svg_generated_floors
                 )
                 print("\nSingle floor pull complete.")
@@ -637,7 +542,7 @@ def main():
                     print(f"Crawling Server: {current_base_url or 'Unknown'}")
                     print(f"{'='*60}")
                     
-                    process_single_server(page, output_dir, server_prefix, global_stats, conversions_list, building_floor_tracker, svg_generated_floors)
+                    process_single_server(page, output_dir, server_prefix, global_stats, svg_generated_floors)
                     
                     print(f"\nFinished crawling server: {current_base_url}")
                     
@@ -747,36 +652,6 @@ def main():
         print(f"Floors w/ No Polygons:      {global_stats['empty_or_no_polygons']}")
         print(f"Errors Encountered:         {global_stats['errors']}")
         print(f"{'='*60}\n")
-        
-        # --- Exporting Name Conversions ---
-        if create_conversions and conversions_list:
-            print("Generating conversions export...")
-            excel_path = os.path.join(output_dir, "bms_name_conversions.xlsx")
-            csv_path = os.path.join(output_dir, "bms_name_conversions.csv")
-            try:
-                import pandas as pd
-                df = pd.DataFrame(conversions_list).drop_duplicates()
-                df = df[["bms_building_name", "bms_original_floor_name", "bms_converted_floor_name", "bms_full_floor_name"]]
-                df.to_excel(excel_path, index=False)
-                print(f" -> Successfully saved conversions to {excel_path}")
-            except ImportError:
-                print(" -> Warning: 'pandas' or 'openpyxl' not installed. Falling back to CSV export...")
-                import csv
-                try:
-                    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-                        writer = csv.DictWriter(f, fieldnames=["bms_building_name", "bms_original_floor_name", "bms_converted_floor_name", "bms_full_floor_name"])
-                        writer.writeheader()
-                        seen = set()
-                        for row in conversions_list:
-                            t = (row["bms_building_name"], row["bms_original_floor_name"], row["bms_converted_floor_name"], row["bms_full_floor_name"])
-                            if t not in seen:
-                                writer.writerow(row)
-                                seen.add(t)
-                    print(f" -> Successfully saved conversions to {csv_path}")
-                except Exception as e:
-                    print(f" -> Failed to save CSV file: {e}")
-            except Exception as e:
-                print(f" -> Failed to save Excel file: {e}")
 
         # --- Exporting Unique Floor List ---
         # Only export the floor list if this is a full crawl, preventing overwrites of the master list
