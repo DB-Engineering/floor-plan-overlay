@@ -43,15 +43,49 @@ def attach_to_floorscope_page(playwright):
     return browser, context, page
 
 
-def extract_and_save_svg(page, original_floor_name, target_floor_name, output_dir, target_selector, stats):
-    """Helper function to extract the SVG from the DOM, clean it, and save to disk."""
+def extract_and_save_svg(page, floor_name, output_dir, target_selector, stats):
+    """Helper function to extract the SVG from the DOM, clean it, inject data, and save to disk."""
     try:
         target_svg = page.locator(target_selector).first
         target_svg.wait_for(state="attached", timeout=15000)
         page.wait_for_timeout(2500) # Brief stabilization for map rendering
         
         # NOTE: Using r''' here to treat the JS as a raw string and prevent Python SyntaxWarnings
-        svg_data = target_svg.evaluate(r'''el => {
+        svg_data = target_svg.evaluate(r'''async el => {
+            
+            // --- 1. FAST IN-BROWSER SCRAPING ---
+            // Find all rooms on the floor
+            let spaces = document.querySelectorAll('g[floor-plan-space]');
+            for (let i = 0; i < spaces.length; i++) {
+                let space = spaces[i];
+                let path = space.querySelector('path.floor-plan-space-path');
+                if (!path) continue;
+
+                // Dispatch a native click event to force Floorscope to open the side panel
+                path.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+
+                // Wait 40ms for Angular's change detection to render the HTML panel
+                await new Promise(r => setTimeout(r, 40));
+
+                // Hunt for the "Measured Area" header in the newly rendered panel
+                let areaTh = Array.from(document.querySelectorAll('space-details th')).find(th => th.textContent.includes('Measured Area'));
+                
+                if (areaTh && areaTh.nextElementSibling) {
+                    let area = areaTh.nextElementSibling.textContent.trim();
+                    // Inject the data directly into the SVG elements so it survives the clone
+                    space.setAttribute('data-measured-area', area);
+                    path.setAttribute('data-measured-area', area);
+                }
+            }
+            
+            // Close the panel when we are done so it doesn't leave lingering artifacts
+            let closeBtn = document.querySelector('space-details button[aria-label="close"]');
+            if (closeBtn) {
+                closeBtn.click();
+                await new Promise(r => setTimeout(r, 40));
+            }
+
+            // --- 2. CLONE AND CLEAN SVG ---
             let originalSvg = el.closest('svg');
             if (!originalSvg) return null;
             let clone = originalSvg.cloneNode(true);
@@ -63,7 +97,7 @@ def extract_and_save_svg(page, original_floor_name, target_floor_name, output_di
             let originalPaths = originalSvg.querySelectorAll('path, rect, circle, ellipse, line, polyline, polygon');
             let clonedPaths = clone.querySelectorAll('path, rect, circle, ellipse, line, polyline, polygon');
             
-            // 1. Inline computed styles to preserve geometric shapes
+            // Inline computed styles to preserve geometric shapes
             for (let i = 0; i < originalPaths.length; i++) {
                 let orig = originalPaths[i];
                 let cln = clonedPaths[i];
@@ -86,11 +120,11 @@ def extract_and_save_svg(page, original_floor_name, target_floor_name, output_di
                 }
             }
             
-            // 2. STRIP OUT VISUAL TEXT LABELS to leave a clean blank floor plan
+            // STRIP OUT VISUAL TEXT LABELS to leave a clean blank floor plan
             let textNodes = clone.querySelectorAll('foreignObject, text');
             textNodes.forEach(node => node.remove());
 
-            // 3. Serialize to XML
+            // Serialize to XML
             let serializer = new XMLSerializer();
             return {
                 svg: serializer.serializeToString(clone)
@@ -104,8 +138,8 @@ def extract_and_save_svg(page, original_floor_name, target_floor_name, output_di
         svg_content = re.sub(r'\s_ng[a-zA-Z0-9\-]+(?:="[^"]*")?', '', svg_content)
         svg_content = re.sub(r'<!---->', '', svg_content)
 
-        # Save directly as an SVG file using the TARGET floor name (Floorscope mapping)
-        safe_floor_name = target_floor_name.replace("/", "-").replace(" ", "_")
+        # Save directly as an SVG file using the floor name
+        safe_floor_name = floor_name.replace("/", "-").replace(" ", "_")
         
         # Defensive check: Strip .svg if it already exists so we don't end up with .svg.svg
         safe_floor_name = re.sub(r'\.svg$', '', safe_floor_name, flags=re.IGNORECASE)
@@ -120,31 +154,23 @@ def extract_and_save_svg(page, original_floor_name, target_floor_name, output_di
         
     except Exception as e:
         error_msg = str(e)
-        logging.warning("Failed extracting SVG for %s: %s", original_floor_name, error_msg)
-        print(f"     -> Failed to extract SVG for {original_floor_name}: {error_msg}")
+        logging.warning("Failed extracting SVG for %s: %s", floor_name, error_msg)
+        print(f"     -> Failed to extract SVG for {floor_name}: {error_msg}")
         stats["status"] = "failed_extraction"
         stats["error_msg"] = error_msg
 
 
-def process_floor(page, original_floor_name, target_floor_name, output_dir, current_idx=None, total_floors=None):
-    """Navigates directly to the mapped floor URL, extracts SVG, and returns stats."""
-    url = f"https://floorscope.googleplex.com/{target_floor_name}"
+def process_floor(page, floor_name, output_dir, current_idx=None, total_floors=None):
+    """Navigates directly to the floor URL, extracts SVG, and returns stats."""
+    url = f"https://floorscope.googleplex.com/{floor_name}"
     
     # Format the progress indicator if provided
     progress_str = f" ({current_idx}/{total_floors})" if current_idx and total_floors else ""
     
-    # Clean the original floor name just for comparison so the output logs look clean
-    display_original = re.sub(r'^bms_', '', original_floor_name)
-    display_original = re.sub(r'\.svg$', '', display_original, flags=re.IGNORECASE)
-    
-    if display_original != target_floor_name:
-        print(f"\n{'='*50}\nProcessing Floor{progress_str}: {original_floor_name}\n(Mapped to: {target_floor_name})\nURL: {url}\n{'='*50}")
-    else:
-        print(f"\n{'='*50}\nProcessing Floor{progress_str}: {original_floor_name}\nURL: {url}\n{'='*50}")
+    print(f"\n{'='*50}\nProcessing Floor{progress_str}: {floor_name}\nURL: {url}\n{'='*50}")
 
     stats = {
-        "floor_name": original_floor_name,
-        "mapped_target": target_floor_name if display_original != target_floor_name else "",
+        "floor_name": floor_name,
         "status": "success",
         "error_msg": None
     }
@@ -155,7 +181,7 @@ def process_floor(page, original_floor_name, target_floor_name, output_dir, curr
         page.wait_for_load_state("domcontentloaded", timeout=15000)
         page.wait_for_load_state("networkidle", timeout=15000)
     except Exception as e:
-        logging.warning("[%s] Page stabilization/load incomplete: %s", original_floor_name, str(e))
+        logging.warning("[%s] Page stabilization/load incomplete: %s", floor_name, str(e))
         print(f" -> Warning during load: {str(e)}")
         stats["status"] = "failed_load"
         stats["error_msg"] = str(e)
@@ -167,13 +193,13 @@ def process_floor(page, original_floor_name, target_floor_name, output_dir, curr
     try:
         page.wait_for_selector(target_selector, state="attached", timeout=15000)
     except Exception as e:
-        print(f" -> Main floor plan SVG canvas not found for {target_floor_name} within timeout. Skipping.")
+        print(f" -> Main floor plan SVG canvas not found for {floor_name} within timeout. Skipping.")
         stats["status"] = "no_floor_data"
         stats["error_msg"] = "Main floor plan SVG canvas not found."
         return stats
 
     # Extract the SVG
-    extract_and_save_svg(page, original_floor_name, target_floor_name, output_dir, target_selector, stats)
+    extract_and_save_svg(page, floor_name, output_dir, target_selector, stats)
 
     return stats
 
@@ -181,20 +207,16 @@ def process_floor(page, original_floor_name, target_floor_name, output_dir, curr
 def print_summary(summary_data):
     """Prints a formatted report of successes and failures."""
     
-    total_floors_in_list = len(summary_data)
-    skipped = [s for s in summary_data if s["status"] == "skipped"]
+    total_processed = len(summary_data)
     successful = [s for s in summary_data if s["status"] == "success"]
     failed_load = [s for s in summary_data if s["status"] == "failed_load"]
     no_data = [s for s in summary_data if s["status"] == "no_floor_data"]
     failed_extract = [s for s in summary_data if s["status"] == "failed_extraction"]
-    mapped_count = len([s for s in summary_data if s["mapped_target"] and s["status"] != "skipped"])
     
-    total_skipped = len(skipped)
-    total_processed = total_floors_in_list - total_skipped
     total_successful = len(successful)
     total_failed = len(failed_load) + len(no_data) + len(failed_extract)
     
-    # Calculate success rate (only counting processed floors)
+    # Calculate success rate
     if total_processed > 0:
         success_rate = (total_successful / total_processed) * 100
     else:
@@ -203,13 +225,10 @@ def print_summary(summary_data):
     print(f"\n\n{'='*60}")
     print(" EXECUTION SUMMARY ")
     print(f"{'='*60}")
-    print(f"Total Floors in List        : {total_floors_in_list}")
-    print(f"Floors Skipped (NO/TBD)     : {total_skipped}")
-    print(f"Total Floors Processed      : {total_processed}")
-    print(f"Manual Mappings Used        : {mapped_count}")
-    print(f"Successful SVGs Generated   : {total_successful}")
-    print(f"Failed Extractions          : {total_failed}")
-    print(f"Extraction Success Rate     : {success_rate:.1f}%")
+    print(f"Total Unique Floors Processed : {total_processed}")
+    print(f"Successful SVGs Generated     : {total_successful}")
+    print(f"Failed Extractions            : {total_failed}")
+    print(f"Extraction Success Rate       : {success_rate:.1f}%")
     print(f"{'='*60}")
 
     if total_failed > 0:
@@ -239,21 +258,12 @@ def print_summary(summary_data):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Extract Floor Plans from Floorscope based on an Excel list of floor names.")
-    parser.add_argument(
-        "--floor_list", 
-        type=str, 
-        required=False, 
-        help="Path to the Excel file containing the 'floor_name' column. Required unless --single_floor_pull is true."
-    )
-    
-    parser.add_argument(
-        "--manual_mappings", 
-        type=str, 
-        required=False, 
-        help="Optional path to an Excel file containing 'floor_name', 'floorscope_mapping', and 'execute_mapping' columns."
-    )
+    # Define primary paths based on script location
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    mappings_file_path = os.path.abspath(os.path.join(script_dir, "..", "resource_files", "manual_mappings.xlsx"))
+    output_dir = os.path.abspath(os.path.join(script_dir, "..", "floorscope_svgs"))
 
+    parser = argparse.ArgumentParser(description="Extract Floor Plans from Floorscope based on an Excel list.")
     parser.add_argument(
         "--single_floor_pull", 
         type=str,
@@ -264,9 +274,9 @@ def main():
     
     args = parser.parse_args()
 
-    # Enforce --floor_list requirement manually if not running in single pull mode
-    if args.single_floor_pull.lower() != 'true' and not args.floor_list:
-        parser.error("--floor_list is required unless --single_floor_pull is set to 'true'.")
+    # Enforce mapping file existence if not running in single pull mode
+    if args.single_floor_pull.lower() != 'true' and not os.path.exists(mappings_file_path):
+        parser.error(f"Required mapping file not found at: {mappings_file_path}")
 
     # Setup Logging
     logging.basicConfig(
@@ -274,17 +284,7 @@ def main():
         format="%(asctime)s [%(levelname)s] %(message)s"
     )
 
-    # ---------------------------------------------------------
-    # Update Output Directory Pathing
-    # ---------------------------------------------------------
-    # Get the directory where this script is located (.../floor-plan-overlay/scripts)
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    
-    # Set the output directory to be one level up, in the main project folder
-    output_dir = os.path.join(script_dir, "..", "floorscope_svgs")
-    output_dir = os.path.abspath(output_dir) # Normalizes the path to remove '..'
-    
-    # Completely remove the old directory if it exists to avoid mixing data
+    # Completely remove the old output directory if it exists to avoid mixing data
     # (Skip this if we are just pulling a single floor, so we don't wipe existing data)
     if args.single_floor_pull.lower() != 'true':
         if os.path.exists(output_dir):
@@ -294,58 +294,30 @@ def main():
     # Recreate a fresh, empty directory (or ensure it exists for single pulls)
     os.makedirs(output_dir, exist_ok=True)
 
-    mappings = {}
-    floors = []
+    floors_to_process = []
 
     # Skip spreadsheet parsing completely if running a single pull
     if args.single_floor_pull.lower() != 'true':
-        # 1. Load Manual Mappings (if provided)
-        if args.manual_mappings:
-            try:
-                df_map = pd.read_excel(args.manual_mappings)
-                required_cols = ['floor_name', 'floorscope_mapping', 'execute_mapping']
-                
-                if not all(col in df_map.columns for col in required_cols):
-                    print(f"Warning: manual_mappings file must contain {required_cols} columns. Proceeding without mappings.")
-                else:
-                    for _, row in df_map.iterrows():
-                        if pd.isna(row['floor_name']):
-                            continue
-                            
-                        raw_name = str(row['floor_name']).strip()
-                        fs_name = str(row['floorscope_mapping']).strip()
-                        execute_val = str(row['execute_mapping']).strip()
-                        
-                        # Create a clean key to perfectly match the format found in floor_list.xlsx
-                        clean_key = re.sub(r'^bms_', '', raw_name)
-                        clean_key = re.sub(r'\.svg$', '', clean_key, flags=re.IGNORECASE)
-                        
-                        # If mapping is a dash or empty, use the clean key so it searches properly if executed
-                        if fs_name.lower() in ['-', 'nan', 'none', '']:
-                            fs_name = clean_key
-                            
-                        mapping_data = {
-                            'target': fs_name,
-                            'execute': execute_val
-                        }
-                        
-                        mappings[clean_key] = mapping_data
-                        mappings[raw_name] = mapping_data
-                        
-                    print(f"Loaded {len(mappings)} potential target URL mappings from {args.manual_mappings}")
-            except Exception as e:
-                print(f"Error reading manual_mappings file: {str(e)}")
-                return
-
-        # 2. Read the Main Floor List
         try:
-            df = pd.read_excel(args.floor_list)
-            if 'floor_name' not in df.columns:
-                raise ValueError("The spreadsheet must contain a column named 'floor_name'.")
+            df = pd.read_excel(mappings_file_path)
+            
+            # Ensure the correct mapping column exists
+            if 'floorscope_mapping' not in df.columns:
+                raise ValueError("The spreadsheet must contain a column named 'floorscope_mapping'.")
                 
-            # Drop empty rows and get a list of unique floors
-            floors = df['floor_name'].dropna().astype(str).unique().tolist()
-            print(f"Found {len(floors)} floors to process.")
+            # Filter out blacklisted/TBD rows based on execute_mapping (if the column exists)
+            if 'execute_mapping' in df.columns:
+                invalid_executes = ['no', 'blacklist', 'tbd']
+                df = df[~df['execute_mapping'].astype(str).str.strip().str.lower().isin(invalid_executes)]
+                
+            # Extract unique values from the floorscope_mapping column
+            raw_mappings = df['floorscope_mapping'].dropna().astype(str).str.strip().unique().tolist()
+            
+            # Filter out dashes, blanks, and blacklists directly inside floorscope_mapping
+            invalid_mappings = ['-', 'blacklist', 'tbd', 'nan', 'none', '']
+            floors_to_process = [m for m in raw_mappings if m.lower() not in invalid_mappings]
+            
+            print(f"Found {len(floors_to_process)} unique floors to process from the mapping file.")
             
         except ValueError as ve:
             print(f"Error reading Excel file: {str(ve)}")
@@ -358,7 +330,7 @@ def main():
     execution_summary = []
     floors_to_retry = []
 
-    # 3. Attach and Execute
+    # Attach and Execute
     try:
         with sync_playwright() as p:
             browser, context, page = attach_to_floorscope_page(p)
@@ -394,7 +366,7 @@ def main():
                 target_selector = "svg.floor-plan-interactive"
                 try:
                     page.wait_for_selector(target_selector, state="attached", timeout=15000)
-                    extract_and_save_svg(page, floor_name_from_url, floor_name_from_url, output_dir, target_selector, stats)
+                    extract_and_save_svg(page, floor_name_from_url, output_dir, target_selector, stats)
                     if stats["status"] == "success":
                         print("\n[✓] Single floor extracted successfully.")
                     else:
@@ -405,50 +377,15 @@ def main():
                 return # End the script after a single pull
 
             # --- BATCH SPREADSHEET PULL MODE ---
-            total_floors = len(floors)
-            for i, floor_name in enumerate(floors, 1):
-                f_name = floor_name.strip()
-                
-                # Create a clean version of the name to use as a fallback URL search
-                clean_name = re.sub(r'^bms_', '', f_name)
-                clean_name = re.sub(r'\.svg$', '', clean_name, flags=re.IGNORECASE)
-                
-                # Look for matching mapping configuration
-                mapping_data = mappings.get(f_name) or mappings.get(clean_name)
-                
-                if mapping_data:
-                    target_f_name = mapping_data['target']
-                    execute_flag = mapping_data['execute'].lower()
-                else:
-                    target_f_name = clean_name
-                    execute_flag = "yes"
-                
-                # Check for Skips: 'NO', 'blacklist', or 'TBD' (in either column)
-                skip_reason = None
-                if execute_flag in ["no", "blacklist", "tbd"]:
-                    skip_reason = f"execute_mapping='{mapping_data['execute']}'"
-                elif target_f_name.lower() in ["tbd", "blacklist"]:
-                    skip_reason = f"floorscope_mapping='{target_f_name}'"
-                
-                if skip_reason:
-                    progress_str = f" ({i}/{total_floors})"
-                    print(f"\n{'='*50}\nSkipping Floor{progress_str}: {f_name}\n(Reason: {skip_reason})\n{'='*50}")
-                    
-                    execution_summary.append({
-                        "floor_name": f_name,
-                        "mapped_target": target_f_name if target_f_name != clean_name else "",
-                        "status": "skipped",
-                        "error_msg": f"Skipped ({skip_reason})"
-                    })
-                    continue
-                
+            total_floors = len(floors_to_process)
+            for i, target_f_name in enumerate(floors_to_process, 1):
                 # Standard processing
-                stats = process_floor(page, f_name, target_f_name, output_dir, current_idx=i, total_floors=total_floors)
+                stats = process_floor(page, target_f_name, output_dir, current_idx=i, total_floors=total_floors)
                 execution_summary.append(stats)
                 
                 # If there were any errors, mark for retry
-                if stats["status"] not in ["success", "skipped"]:
-                    floors_to_retry.append((f_name, target_f_name))
+                if stats["status"] != "success":
+                    floors_to_retry.append(target_f_name)
             
             # --- RETRY PASS ---
             if floors_to_retry:
@@ -457,13 +394,13 @@ def main():
                 print(f"{'='*60}")
                 
                 total_retries = len(floors_to_retry)
-                for i, (f_name, target_f_name) in enumerate(floors_to_retry, 1):
+                for i, target_f_name in enumerate(floors_to_retry, 1):
                     # Rerun the processing logic
-                    retry_stats = process_floor(page, f_name, target_f_name, output_dir, current_idx=i, total_floors=total_retries)
+                    retry_stats = process_floor(page, target_f_name, output_dir, current_idx=i, total_floors=total_retries)
                     
                     # Replace the old stats in our execution summary with the new results
                     for idx, old_stats in enumerate(execution_summary):
-                        if old_stats["floor_name"] == f_name:
+                        if old_stats["floor_name"] == target_f_name:
                             execution_summary[idx] = retry_stats
                             break
 

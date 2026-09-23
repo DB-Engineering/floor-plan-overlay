@@ -70,14 +70,20 @@ def extract_fs_rooms(svg_content):
         combined_poly = unary_union(polys).buffer(0)
         
         cls_match = re.search(r'space-class="([^"]*)"', inner_svg)
-        ppl_match = re.search(r'space-person-names="([^"]*)"', inner_svg)
         title_match = re.search(r'<title>(.*?)</title>', inner_svg, re.DOTALL)
+        
+        area_match = re.search(r'data-measured-area="([^"]*)"', g_attrs + " " + inner_svg)
+        area_str = "N/A"
+        if area_match:
+            raw_area = area_match.group(1)
+            area_str = raw_area.split('(')[0].strip().replace('²', '<sup>2</sup>')
         
         data = {
             "Layer": "Floor Scope",
             "Room ID": room_id,
             "Space Class": cls_match.group(1) if cls_match else "N/A",
-            "Title": title_match.group(1).replace('\n', ' | ') if title_match else ""
+            "Title": title_match.group(1).replace('\n', ' | ') if title_match else "",
+            "Area": area_str
         }
         
         if room_id in rooms:
@@ -97,6 +103,10 @@ def extract_bms_rooms(svg_content):
         if not id_match: continue
             
         room_id = id_match.group(1)
+        
+        if room_id.lower() in ['unknown', 'none', 'null', 'n/a']:
+            continue
+            
         g_end = svg_content.find('</g>', g_match.end())
         if g_end == -1: continue
         
@@ -134,6 +144,21 @@ def extract_bms_rooms(svg_content):
 
         if not polys: continue
         combined_poly = unary_union(polys).buffer(0)
+        
+        if combined_poly.is_empty: continue
+            
+        minx, miny, maxx, maxy = combined_poly.bounds
+        poly_width = maxx - minx
+        poly_height = maxy - miny
+        bbox_area = poly_width * poly_height
+        
+        is_diamond = False
+        if bbox_area > 0:
+            area_ratio = combined_poly.area / bbox_area
+            is_diamond = area_ratio <= 0.6
+            
+        if combined_poly.area < 150 and poly_width < 25 and poly_height < 25 and is_diamond:
+            continue
 
         if combined_poly.area > 5:
             name_match = re.search(r'data-name="([^"]*)"', g_attrs)
@@ -168,7 +193,6 @@ def load_manual_alignments(file_path):
             if not row[0]: continue
             data = dict(zip(headers, row))
             
-            # Clean up the floor name so it always matches the internal bms_id
             floor_name = str(data.get('floor_name', '')).strip()
             if floor_name.lower().startswith('bms_'): 
                 floor_name = floor_name[4:]
@@ -199,7 +223,6 @@ def load_manual_mappings(file_path):
         ws = wb.active
         headers = [str(cell.value).strip().lower() if cell.value else "" for cell in ws[1]]
         
-        # Check for either header variation
         fn_idx = -1
         if 'bms_floor_name' in headers:
             fn_idx = headers.index('bms_floor_name')
@@ -366,7 +389,7 @@ def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_colo
 def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident):
     master_mapping = {}
     for fs_id in fs_rooms.keys():
-        master_mapping[fs_id] = set()
+        master_mapping[fs_id] = {}
         
     bms_svg_groups = []
     bms_layer_js_configs = {}
@@ -390,7 +413,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                 if fs_poly.intersects(bms_poly):
                     overlap_area = fs_poly.intersection(bms_poly).area
                     if (overlap_area / fs_poly.area > 0.50) or (overlap_area / bms_poly.area > 0.50):
-                        master_mapping[fs_id].add(rm_id)
+                        master_mapping[fs_id][rm_id] = overlap_area
                         
         svg_elements = []
         for rm_id, item in bms_rooms_raw.items():
@@ -409,8 +432,20 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
-        final_mapping[fs_id] = sorted(list(zones)) if zones else ["Not Served"]
-        
+        if not zones:
+            final_mapping[fs_id] = [{"id": "Not Served", "pct": "100%"}]
+        elif len(zones) == 1:
+            rm_id = list(zones.keys())[0]
+            final_mapping[fs_id] = [{"id": rm_id, "pct": "100%"}]
+        else:
+            fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
+            arr = []
+            for rm_id, o_area in zones.items():
+                pct = (o_area / fs_area * 100) if fs_area > 0 else 0
+                arr.append({"id": rm_id, "pct": f"{round(pct)}%"})
+            arr.sort(key=lambda x: x["id"])
+            final_mapping[fs_id] = arr
+            
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
     
@@ -436,14 +471,17 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     table_rows = []
     for fs_id in sorted(final_mapping.keys()):
         short_fs_id = fs_id.replace(f"{fs_ident}-", "") if fs_id.startswith(fs_ident) else fs_id
+        mapping_list = final_mapping[fs_id]
         
-        if final_mapping[fs_id] == ["Not Served"]:
+        if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
+            export_mapping.append((short_fs_id, "Not Served", "100%"))
         else:
-            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{bms_id}\')">{bms_id}</a>' for bms_id in final_mapping[fs_id]]
+            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} ({item["pct"]})</a>' for item in mapping_list]
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
-        
-        export_mapping.append((short_fs_id, ", ".join(final_mapping[fs_id])))
+            
+            for item in mapping_list:
+                export_mapping.append((short_fs_id, item["id"], item["pct"]))
 
     all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
     all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
@@ -456,7 +494,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     if padding <= 0: padding = 10
     viewbox = f"{vb_min_x - padding} {vb_min_y - padding} {width + padding*2} {height + padding*2}"
 
-    # Resolving path dynamically to html_templates/interactive_template.html
     script_dir = os.path.dirname(os.path.abspath(__file__))
     project_root = os.path.dirname(script_dir)
     template_path = os.path.join(project_root, "html_templates", "interactive_template.html")
@@ -491,7 +528,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["space_id", "equipment_name", "floor"])
+    ws_plx.append(["space_id", "equipment_name", "floor", "percentage_of_space_served"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
@@ -500,20 +537,17 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         id_parts = identifier.split('-')
         site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
-        for room, eq_str in mappings:
-            if not eq_str.strip():
+        for room, eq, pct in mappings:
+            if not eq.strip():
                 continue
                 
-            equipments = [e.strip() for e in eq_str.split(',')]
-            for eq in equipments:
-                if eq:
-                    if room.startswith(site_prefix):
-                        combined_room = room
-                    else:
-                        combined_room = f"{identifier}-{room}"
-                        
-                    ws_plx.append([combined_room, eq, floor_val])
-                    
+            if room.startswith(site_prefix):
+                combined_room = room
+            else:
+                combined_room = f"{identifier}-{room}"
+                
+            ws_plx.append([combined_room, eq, floor_val, pct])
+                
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
 
@@ -589,7 +623,10 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
         fs_target = bms_ident
         if manual_mappings and bms_ident in manual_mappings:
             mapping_data = manual_mappings[bms_ident]
-            if mapping_data['execute'] in ['BLACKLIST', 'NO', 'TBD']: continue
+            
+            if mapping_data['execute'] in ['BLACKLIST', 'NO', 'TBD'] or mapping_data['fs_map'].upper() == 'BLACKLIST':
+                continue
+                
             if mapping_data['fs_map']: fs_target = mapping_data['fs_map']
                 
         if fs_target in fs_files_dict:
@@ -735,23 +772,23 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
     
+    # Core directories mapped dynamically from project_root
     parser.add_argument('--fs_dir', default=os.path.join(project_root, "floorscope_svgs"))
     parser.add_argument('--bms_dir', default=os.path.join(project_root, "bms_svgs"))
     parser.add_argument('--output_dir', default=os.path.join(project_root, "interactive_floor_plans"))
-    
     parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
     
-    # UPDATE: Changed .json to .xlsx
-    parser.add_argument('--manual_alignments', default=os.path.join(project_root, "manual_alignments.xlsx"), help="Path to manual alignments XLSX")
-    parser.add_argument('--manual_mappings', default=os.path.join(project_root, "manual_mappings.xlsx"), help="Path to manual mappings XLSX")
-    
     args = parser.parse_args()
+
+    # Fixed relative paths for the manual spreadsheets
+    manual_alignments_file = os.path.join(project_root, "resource_files", "all_alignments.xlsx")
+    manual_mappings_file = os.path.join(project_root, "resource_files", "manual_mappings.xlsx")
 
     process_directories(
         fs_dir=args.fs_dir,
         bms_dir=args.bms_dir,
         output_dir=args.output_dir,
         target_floor=args.target_floor,
-        manual_alignments_path=args.manual_alignments,
-        manual_mappings_path=args.manual_mappings
+        manual_alignments_path=manual_alignments_file,
+        manual_mappings_path=manual_mappings_file
     )
