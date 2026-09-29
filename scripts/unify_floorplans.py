@@ -96,7 +96,9 @@ def extract_fs_rooms(svg_content):
     return rooms
 
 def extract_bms_rooms(svg_content):
-    rooms = {}
+    room_raw_polys = {}
+    room_data = {}
+    
     for g_match in re.finditer(r'<g\s+([^>]*class="[^"]*bms-room[^"]*"[^>]*)>', svg_content):
         g_attrs = g_match.group(1)
         id_match = re.search(r'id="([^"]+)"', g_attrs)
@@ -104,6 +106,7 @@ def extract_bms_rooms(svg_content):
             
         room_id = id_match.group(1)
         
+        # Skip dummy/unknown BMS zones entirely based on ID
         if room_id.lower() in ['unknown', 'none', 'null', 'n/a']:
             continue
             
@@ -142,41 +145,79 @@ def extract_bms_rooms(svg_content):
                 pts = [(coords[i], coords[i+1]) for i in range(0, len(coords)-1, 2)]
                 polys.append(make_valid_polygon(pts))
 
-        if not polys: continue
-        combined_poly = unary_union(polys).buffer(0)
-        
-        if combined_poly.is_empty: continue
+        valid_polys = []
+        for p in polys:
+            if p.is_empty: continue
+            minx, miny, maxx, maxy = p.bounds
+            poly_width = maxx - minx
+            poly_height = maxy - miny
+            bbox_area = poly_width * poly_height
             
-        minx, miny, maxx, maxy = combined_poly.bounds
-        poly_width = maxx - minx
-        poly_height = maxy - miny
-        bbox_area = poly_width * poly_height
-        
-        is_diamond = False
-        if bbox_area > 0:
-            area_ratio = combined_poly.area / bbox_area
-            is_diamond = area_ratio <= 0.6
-            
-        if combined_poly.area < 150 and poly_width < 25 and poly_height < 25 and is_diamond:
-            continue
-
-        if combined_poly.area > 5:
-            name_match = re.search(r'data-name="([^"]*)"', g_attrs)
-            txt_match = re.search(r'<text[^>]*>(.*?)</text>', inner_svg, re.DOTALL)
-            
-            data = {
-                "Layer": "BMS HVAC",
-                "Zone ID": room_id,
-                "Data Name": name_match.group(1) if name_match else "N/A"
-            }
-            
-            if room_id in rooms:
-                existing_poly = rooms[room_id]['poly']
-                merged = unary_union([existing_poly, combined_poly]).buffer(0)
-                rooms[room_id]['poly'] = merged
-            else:
-                rooms[room_id] = {'poly': combined_poly, 'data': data}
+            is_diamond = False
+            if bbox_area > 0:
+                area_ratio = p.area / bbox_area
+                is_diamond = area_ratio <= 0.6
                 
+            # Filter 1: Catch ALC's tiny dummy diamonds
+            if p.area < 150 and poly_width < 25 and poly_height < 25 and is_diamond:
+                continue
+                
+            if p.area > 5:
+                valid_polys.append(p)
+                
+        if not valid_polys: continue
+
+        name_match = re.search(r'data-name="([^"]*)"', g_attrs)
+        data = {
+            "Layer": "BMS HVAC",
+            "Zone ID": room_id,
+            "Data Name": name_match.group(1) if name_match else "N/A"
+        }
+        
+        if room_id not in room_raw_polys:
+            room_raw_polys[room_id] = []
+            room_data[room_id] = data
+            
+        # Filter 2: Intra-room deduplication
+        # Ensure we don't count the exact same shape twice inside the same room
+        for p in valid_polys:
+            sig = (round(p.area, 2), round(p.centroid.x, 2), round(p.centroid.y, 2))
+            if not any((round(existing.area, 2), round(existing.centroid.x, 2), round(existing.centroid.y, 2)) == sig for existing in room_raw_polys[room_id]):
+                room_raw_polys[room_id].append(p)
+
+    # --- Filter 3: Inter-room Clone Resolution ---
+    sig_to_rooms = {}
+    for r_id, p_list in room_raw_polys.items():
+        for p in p_list:
+            sig = (round(p.area, 2), round(p.centroid.x, 2), round(p.centroid.y, 2))
+            if sig not in sig_to_rooms:
+                sig_to_rooms[sig] = set()
+            sig_to_rooms[sig].add(r_id)
+
+    for sig, r_ids in sig_to_rooms.items():
+        if len(r_ids) > 1:
+            # Find how many total polygons each sharing room has
+            counts = {r: len(room_raw_polys[r]) for r in r_ids}
+            min_count = min(counts.values())
+            
+            # If a room has more polygons than the room with the fewest, 
+            # this shared shape is almost certainly a grouping mistake. Strip it.
+            for r in list(r_ids):
+                if counts[r] > min_count:
+                    room_raw_polys[r] = [
+                        p for p in room_raw_polys[r] 
+                        if (round(p.area, 2), round(p.centroid.x, 2), round(p.centroid.y, 2)) != sig
+                    ]
+
+    # --- Final Polish: Union the clean sets ---
+    rooms = {}
+    for r_id, p_list in room_raw_polys.items():
+        if not p_list: continue
+        combined_poly = unary_union(p_list).buffer(0)
+        if combined_poly.is_empty: continue
+        
+        rooms[r_id] = {'poly': combined_poly, 'data': room_data[r_id]}
+        
     return rooms
 
 def load_manual_alignments(file_path):
