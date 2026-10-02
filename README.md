@@ -90,20 +90,17 @@ This script has been updated to automatically filter out ALC WebCTRL artifacts (
 **Usage:**
 
 ```bash
-python3 unify_floorplans.py
+python scripts/unify_floorplans.py
 ```
 
 **Command Line Arguments:**
 
 * `--target_floor` *(Optional)*: A specific floor identifier to process (e.g., `US-MTV-47-1`). If omitted, the script processes all valid pairs found in the directories.
-* `--fs_dir` *(Optional)*: Overrides the default FloorScope SVG directory. Defaults to `../floorscope_svgs`.
-* `--bms_dir` *(Optional)*: Overrides the default BMS SVG directory. Defaults to `../bms_svgs`.
-* `--output_dir` *(Optional)*: Overrides the default output directory. Defaults to `../interactive_floor_plans`.
 
 **Resource Files (Automatically Loaded):**
-The script automatically looks for the following Excel files in the `resource_files/` directory:
+The script dynamically maps from the project root to automatically pull resources from their respective directories. It looks for the following Excel files in the `resource_files/` directory:
 * `manual_mappings.xlsx`: Overrides automatic file pairing, redirects BMS identifiers to specific FloorScope SVGs, or blacklists specific floors from processing (using `BLACKLIST` or `NO` in the `execute_mapping` column).
-* `all_alignments.xlsx`: Contains manual alignment transforms (translation, scaling, rotation). If a floor is found here, it bypasses automatic alignment.
+* `all_alignments.xlsx`: Contains manual alignment transforms (translation, scaling, rotation)
 
 **Outputs (Saved to `/interactive_floor_plans/`):**
 

@@ -106,7 +106,6 @@ def extract_bms_rooms(svg_content):
             
         room_id = id_match.group(1)
         
-        # Skip dummy/unknown BMS zones entirely based on ID
         if room_id.lower() in ['unknown', 'none', 'null', 'n/a']:
             continue
             
@@ -158,7 +157,6 @@ def extract_bms_rooms(svg_content):
                 area_ratio = p.area / bbox_area
                 is_diamond = area_ratio <= 0.6
                 
-            # Filter 1: Catch ALC's tiny dummy diamonds
             if p.area < 150 and poly_width < 25 and poly_height < 25 and is_diamond:
                 continue
                 
@@ -178,14 +176,11 @@ def extract_bms_rooms(svg_content):
             room_raw_polys[room_id] = []
             room_data[room_id] = data
             
-        # Filter 2: Intra-room deduplication
-        # Ensure we don't count the exact same shape twice inside the same room
         for p in valid_polys:
             sig = (round(p.area, 2), round(p.centroid.x, 2), round(p.centroid.y, 2))
             if not any((round(existing.area, 2), round(existing.centroid.x, 2), round(existing.centroid.y, 2)) == sig for existing in room_raw_polys[room_id]):
                 room_raw_polys[room_id].append(p)
 
-    # --- Filter 3: Inter-room Clone Resolution ---
     sig_to_rooms = {}
     for r_id, p_list in room_raw_polys.items():
         for p in p_list:
@@ -196,12 +191,9 @@ def extract_bms_rooms(svg_content):
 
     for sig, r_ids in sig_to_rooms.items():
         if len(r_ids) > 1:
-            # Find how many total polygons each sharing room has
             counts = {r: len(room_raw_polys[r]) for r in r_ids}
             min_count = min(counts.values())
             
-            # If a room has more polygons than the room with the fewest, 
-            # this shared shape is almost certainly a grouping mistake. Strip it.
             for r in list(r_ids):
                 if counts[r] > min_count:
                     room_raw_polys[r] = [
@@ -209,7 +201,6 @@ def extract_bms_rooms(svg_content):
                         if (round(p.area, 2), round(p.centroid.x, 2), round(p.centroid.y, 2)) != sig
                     ]
 
-    # --- Final Polish: Union the clean sets ---
     rooms = {}
     for r_id, p_list in room_raw_polys.items():
         if not p_list: continue
@@ -433,8 +424,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     
     for fs_id in fs_rooms.keys():
         master_mapping[fs_id] = {}
-        # Create a lookup for Excel exports, stripping the HTML superscript tag
-        # Extract just the numeric value for the Area column in Excel exports
         raw_area = fs_rooms[fs_id]['data'].get("Area", "N/A")
         area_val = "N/A"
         if raw_area != "N/A":
@@ -442,7 +431,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
             if num_match:
                 try:
                     area_float = float(num_match.group(1).replace(',', ''))
-                    # Keep it as an integer if there are no decimals (e.g., 3912 instead of 3912.0)
                     area_val = int(area_float) if area_float.is_integer() else area_float
                 except ValueError:
                     pass
@@ -595,7 +583,6 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    # Appended two new columns to the header
     ws_plx.append(["space_id", "equipment_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"])
     
     for identifier, mappings in all_floor_mappings.items():
@@ -839,23 +826,22 @@ if __name__ == "__main__":
     project_root = os.path.dirname(script_dir)
     
     parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
-    
-    # Core directories mapped dynamically from project_root
-    parser.add_argument('--fs_dir', default=os.path.join(project_root, "floorscope_svgs"))
-    parser.add_argument('--bms_dir', default=os.path.join(project_root, "bms_svgs"))
-    parser.add_argument('--output_dir', default=os.path.join(project_root, "interactive_floor_plans"))
     parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
-    
     args = parser.parse_args()
 
+    # Hardcoded core directories mapped dynamically from project_root
+    fs_dir = os.path.join(project_root, "floorscope_svgs")
+    bms_dir = os.path.join(project_root, "bms_svgs")
+    output_dir = os.path.join(project_root, "interactive_floor_plans")
+    
     # Fixed relative paths for the manual spreadsheets
     manual_alignments_file = os.path.join(project_root, "resource_files", "all_alignments.xlsx")
     manual_mappings_file = os.path.join(project_root, "resource_files", "manual_mappings.xlsx")
 
     process_directories(
-        fs_dir=args.fs_dir,
-        bms_dir=args.bms_dir,
-        output_dir=args.output_dir,
+        fs_dir=fs_dir,
+        bms_dir=bms_dir,
+        output_dir=output_dir,
         target_floor=args.target_floor,
         manual_alignments_path=manual_alignments_file,
         manual_mappings_path=manual_mappings_file
