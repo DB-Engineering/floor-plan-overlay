@@ -43,7 +43,7 @@ Crawls a predefined list of WebCTRL BMS servers, automatically switching servers
 **Usage:**
 
 ```bash
-python pull_bms_floorplan.py
+python3 pull_bms_floorplan.py
 ```
 
 *(For a full crawl, you will be prompted for your BMS credentials securely in the terminal. This allows the script to switch between servers autonomously. If doing a single floor pull, credentials are not required.)*
@@ -66,7 +66,7 @@ Connects to an active Chrome session of Floorscope, navigates to the floors list
 **Usage:**
 
 ```bash
-python pull_floorscope_floorplan.py
+python3 pull_floorscope_floorplan.py
 ```
 
 *(Note: On a full batch pull, the script automatically reads from `../resource_files/manual_mappings.xlsx`. It will completely bypass extraction for a floor if `execute_mapping` or `floorscope_mapping` is set to `NO`, `blacklist`, `TBD`, or `-`.)*
@@ -90,7 +90,7 @@ This script has been updated to automatically filter out ALC WebCTRL artifacts (
 **Usage:**
 
 ```bash
-python scripts/unify_floorplans.py
+python3 unify_floorplans.py
 ```
 
 **Command Line Arguments:**
