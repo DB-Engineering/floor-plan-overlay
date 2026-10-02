@@ -59,32 +59,27 @@ python pull_bms_floorplan.py [--single_floor_pull true/false]
 * `../bms_svgs/`: A sibling directory created outside your `scripts` folder containing the cleaned `<Building_Code>-<Raw_Floor_Name>.svg` files. **Note: On a full crawl (`--single_floor_pull false`), this directory is completely wiped and recreated to prevent mixing old and new data.**
 * `floor_list.xlsx`: A single-column Excel file containing the exact file names of all successfully extracted SVGs. *(Note: Roofs, empty floors, and errors are safely ignored and excluded from this list).*
 
-### Step 2: Floorscope SVG Extractor
+### Step 2: Floorscope SVG Extractor (`pull_floorscope_floorplan.py`)
 
 Connects to an active Chrome session of Floorscope, navigates to the floors listed in your mapping file, extracts the cleaned SVG data, and automatically clicks through rooms to scrape and inject square footage metadata (`Measured Area`).
 
 **Usage:**
 
 ```bash
-# Batch Pull Mode (Default)
-python pull_floorscope_floorplan.py
-
-# Single Floor Pull Mode
-python pull_floorscope_floorplan.py --single_floor_pull true
+python pull_floorscope_floorplan.py [--single_floor_pull true/false]
 ```
 
-*(Note: In Batch Mode, the script automatically reads from `../resource_files/manual_mappings.xlsx`. It will completely bypass extraction for a floor if `execute_mapping` or `floorscope_mapping` is set to `NO`, `blacklist`, `TBD`, or `-`.)*
+*(Note: On a full batch pull, the script automatically reads from `../resource_files/manual_mappings.xlsx`. It will completely bypass extraction for a floor if `execute_mapping` or `floorscope_mapping` is set to `NO`, `blacklist`, `TBD`, or `-`.)*
 
 **Inputs:**
 
-* **Mapping File (Auto-loaded)**: The script no longer requires manual file path arguments. It automatically looks for `manual_mappings.xlsx` in the `../resource_files/` directory. It builds its extraction queue by grabbing every unique value from the `floorscope_mapping` column.
-* `--single_floor_pull` *(Optional)*: Set to `true` to skip the spreadsheet entirely. The script will extract the SVG from your currently active Floorscope tab without navigating elsewhere. Defaults to `false`.
+* `--single_floor_pull` *(Optional)*: Controls whether the script processes a full batch from the mapping file or just extracts the page you are currently viewing.
+  * `true`: The script will immediately extract the SVG from your currently active Floorscope tab without navigating elsewhere. It **will not** wipe the output directory to safely preserve your existing files.
+  * `false` (or omitted): The script performs a full batch pull. It automatically loads `manual_mappings.xlsx` from the `../resource_files/` directory and builds its extraction queue by grabbing every unique value from the `floorscope_mapping` column. This is the default behavior.
 
 **Outputs:**
 
-* `../floorscope_svgs/`: Directory of cleaned SVGs saved as `{clean_floor_name}.svg`.
-  * *Data Enrichment:* The output SVGs contain custom `data-measured-area` attributes embedded directly into the room paths.
-  * *Warning:* When running a standard batch pull, the script **completely wipes** this directory before starting to prevent mixing old and new data. Running a `--single_floor_pull` safely preserves existing files.
+* `../floorscope_svgs/`: A directory containing the cleaned `{clean_floor_name}.svg` files. These output SVGs contain custom `data-measured-area` attributes embedded directly into the room paths. **Note: On a full batch pull (`--single_floor_pull false`), this directory is completely wiped before starting to prevent mixing old and new data.**
 
 ### Step 3: Floor Plan Alignment, Mapping & Viewer Generation
 
