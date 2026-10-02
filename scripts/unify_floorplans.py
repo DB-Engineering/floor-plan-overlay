@@ -440,6 +440,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
             "area": area_val
         }
         
+    bms_data_names = {}
     bms_svg_groups = []
     bms_layer_js_configs = {}
     
@@ -450,6 +451,9 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         bms_rooms_aligned = layer_data['rooms_aligned']
         bms_rooms_raw = layer_data['rooms_raw']
         bounds = layer_data['bounds']
+        
+        for rm_id, bms_item in bms_rooms_raw.items():
+            bms_data_names[rm_id] = bms_item['data'].get("Data Name", "N/A")
         
         global_bms_min_x = min(global_bms_min_x, bounds[0])
         global_bms_max_x = max(global_bms_max_x, bounds[1])
@@ -482,16 +486,16 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
         if not zones:
-            final_mapping[fs_id] = [{"id": "Not Served", "pct": "100%"}]
+            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "pct": "100%"}]
         elif len(zones) == 1:
             rm_id = list(zones.keys())[0]
-            final_mapping[fs_id] = [{"id": rm_id, "pct": "100%"}]
+            final_mapping[fs_id] = [{"id": rm_id, "data_name": bms_data_names.get(rm_id, "N/A"), "pct": "100%"}]
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
             arr = []
             for rm_id, o_area in zones.items():
                 pct = (o_area / fs_area * 100) if fs_area > 0 else 0
-                arr.append({"id": rm_id, "pct": f"{round(pct)}%"})
+                arr.append({"id": rm_id, "data_name": bms_data_names.get(rm_id, "N/A"), "pct": f"{round(pct)}%"})
             arr.sort(key=lambda x: x["id"])
             final_mapping[fs_id] = arr
             
@@ -529,13 +533,13 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
         if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
-            export_mapping.append((short_fs_id, "Not Served", "100%", sc, ar))
+            export_mapping.append((short_fs_id, "Not Served", "N/A", "100%", sc, ar))
         else:
             bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} ({item["pct"]})</a>' for item in mapping_list]
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
             
             for item in mapping_list:
-                export_mapping.append((short_fs_id, item["id"], item["pct"], sc, ar))
+                export_mapping.append((short_fs_id, item["id"], item["data_name"], item["pct"], sc, ar))
 
     all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
     all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
@@ -583,7 +587,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["space_id", "equipment_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"])
+    ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
@@ -592,7 +596,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         id_parts = identifier.split('-')
         site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
-        for room, eq, pct, space_class, area in mappings:
+        for room, eq, data_name, pct, space_class, area in mappings:
             if not eq.strip():
                 continue
                 
@@ -601,7 +605,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
             else:
                 combined_room = f"{identifier}-{room}"
                 
-            ws_plx.append([combined_room, eq, floor_val, pct, space_class, area])
+            ws_plx.append([combined_room, eq, data_name, floor_val, pct, space_class, area])
                 
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
