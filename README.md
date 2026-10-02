@@ -36,7 +36,7 @@ Once the isolated Chrome window opens, navigate to your target BMS server and Fl
 
 ## Pipeline Stages
 
-### Step 1: BMS SVG Scraper (`pull_bms_floorplan.py`)
+### Step 1: BMS SVG Scraper
 
 Crawls a predefined list of WebCTRL BMS servers, automatically switching servers, injecting credentials, and extracting SVGs using their raw floor names. 
 
@@ -59,7 +59,7 @@ python3 pull_bms_floorplan.py
 * `../bms_svgs/`: A sibling directory created outside your `scripts` folder containing the cleaned `<Building_Code>-<Raw_Floor_Name>.svg` files. **Note: On a full crawl (`--single_floor_pull false`), this directory is completely wiped and recreated to prevent mixing old and new data.**
 * `floor_list.xlsx`: A single-column Excel file containing the exact file names of all successfully extracted SVGs. *(Note: Roofs, empty floors, and errors are safely ignored and excluded from this list).*
 
-### Step 2: Floorscope SVG Extractor (`pull_floorscope_floorplan.py`)
+### Step 2: Floorscope SVG Extractor
 
 Connects to an active Chrome session of Floorscope, navigates to the floors listed in your mapping file, extracts the cleaned SVG data, and automatically clicks through rooms to scrape and inject square footage metadata (`Measured Area`).
 
