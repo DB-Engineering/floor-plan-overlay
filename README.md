@@ -36,7 +36,7 @@ Once the isolated Chrome window opens, navigate to your target BMS server and Fl
 
 ## Pipeline Stages
 
-### BMS SVG Scraper (`pull_bms_floorplan.py`)
+### Step 1: BMS SVG Scraper (`pull_bms_floorplan.py`)
 
 Crawls a predefined list of WebCTRL BMS servers, automatically switching servers, injecting credentials, and extracting SVGs using their raw floor names. 
 
