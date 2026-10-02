@@ -106,7 +106,7 @@ The script dynamically maps from the project root to automatically pull resource
 
 * `{floor_name}.html`: Standalone, interactive HTML files for each matched floor.
 * `viewer.html`: The master interface for browsing your mapped floor plans, featuring a searchable dropdown, sequential navigation, and manual alignment controls.
-* `master_mapping_report.xlsx`: The final structured database of equipment-to-room mappings. Includes columns for `percentage_of_space_served`, `space_class`, and `area_sq_ft`. Also contains a tab listing any unmapped BMS files.
+* `master_mapping_report.xlsx`: The final structured database of equipment-to-room mappings
 * `all_alignments_data.js`: A Javascript payload of calculated transforms allowing the frontend viewer to read, modify, and export updated manual alignments.
 
 ### Step 4: Export Mappings to PLX
