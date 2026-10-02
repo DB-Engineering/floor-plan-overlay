@@ -429,8 +429,28 @@ def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_colo
 
 def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident):
     master_mapping = {}
+    fs_details = {}
+    
     for fs_id in fs_rooms.keys():
         master_mapping[fs_id] = {}
+        # Create a lookup for Excel exports, stripping the HTML superscript tag
+        # Extract just the numeric value for the Area column in Excel exports
+        raw_area = fs_rooms[fs_id]['data'].get("Area", "N/A")
+        area_val = "N/A"
+        if raw_area != "N/A":
+            num_match = re.search(r'([\d,.]+)', raw_area)
+            if num_match:
+                try:
+                    area_float = float(num_match.group(1).replace(',', ''))
+                    # Keep it as an integer if there are no decimals (e.g., 3912 instead of 3912.0)
+                    area_val = int(area_float) if area_float.is_integer() else area_float
+                except ValueError:
+                    pass
+                    
+        fs_details[fs_id] = {
+            "space_class": fs_rooms[fs_id]['data'].get("Space Class", "N/A"),
+            "area": area_val
+        }
         
     bms_svg_groups = []
     bms_layer_js_configs = {}
@@ -489,6 +509,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
             
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
+    fs_details_json = json.dumps(fs_details)
     
     render_fs_rooms = {k: {'poly': fs_mirrored[k], 'data': fs_rooms[k]['data']} for k in fs_mirrored.keys() if k in fs_rooms}
     
@@ -514,15 +535,19 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         short_fs_id = fs_id.replace(f"{fs_ident}-", "") if fs_id.startswith(fs_ident) else fs_id
         mapping_list = final_mapping[fs_id]
         
+        detail = fs_details.get(fs_id, {"space_class": "N/A", "area": "N/A"})
+        sc = detail["space_class"]
+        ar = detail["area"]
+        
         if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
-            export_mapping.append((short_fs_id, "Not Served", "100%"))
+            export_mapping.append((short_fs_id, "Not Served", "100%", sc, ar))
         else:
             bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} ({item["pct"]})</a>' for item in mapping_list]
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
             
             for item in mapping_list:
-                export_mapping.append((short_fs_id, item["id"], item["pct"]))
+                export_mapping.append((short_fs_id, item["id"], item["pct"], sc, ar))
 
     all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
     all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
@@ -552,7 +577,8 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         .replace("{fs_cy}", str(fs_cy)) \
         .replace("{fs_all_pts_json}", str(fs_all_pts_json)) \
         .replace("{mapping_json}", str(mapping_json)) \
-        .replace("{bms_configs_json}", str(bms_configs_json))
+        .replace("{bms_configs_json}", str(bms_configs_json)) \
+        .replace("{fs_details_json}", str(fs_details_json))
 
     with open(output_filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
@@ -569,7 +595,8 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["space_id", "equipment_name", "floor", "percentage_of_space_served"])
+    # Appended two new columns to the header
+    ws_plx.append(["space_id", "equipment_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
@@ -578,7 +605,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         id_parts = identifier.split('-')
         site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
-        for room, eq, pct in mappings:
+        for room, eq, pct, space_class, area in mappings:
             if not eq.strip():
                 continue
                 
@@ -587,7 +614,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
             else:
                 combined_room = f"{identifier}-{room}"
                 
-            ws_plx.append([combined_room, eq, floor_val, pct])
+            ws_plx.append([combined_room, eq, floor_val, pct, space_class, area])
                 
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
