@@ -1,112 +1,112 @@
 <!DOCTYPE html>
-    <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <title>US-PAO-EM86-1 Debugger</title>
-        <script src="https://d3js.org/d3.v7.min.js"></script>
-        <script src="https://unpkg.com/polygon-clipping@0.15.3/dist/polygon-clipping.umd.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-        <script src="all_alignments_data.js"></script>
-        <style>
-            body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background: #f0f0f0; }
-            #top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 50px; background: #222; color: white; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100; }
-            .view-btn { padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }
-            .view-btn.active { background: #0066ff; }
-            .view-btn:hover:not(.active) { background: #666; }
-            #mode-select { width: 100%; padding: 8px; margin-bottom: 15px; border-radius: 4px; font-size: 13px; font-weight: bold; background: #f0f0f0; color: #333; border: 1px solid #ccc; outline: none; cursor: pointer; }
-            #main-content { display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }
-            
-            /* Sidebar Styles */
-            #sidebar { width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }
-            #sidebar h3 { margin: 0 0 12px 0; font-size: 16px; color: #222; }
-            #sidebar label.legend { display: block; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
-            .legend-bms { color: blue; }
-            .legend-fs { color: red; }
-            
-            .manual-align { margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; transition: opacity 0.3s; }
-            .manual-align label.adj-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }
-            .manual-align input[type="number"] { width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }
-            
-            /* Uniform Button Styles */
-            .btn-reset { margin-top: 10px; width: 100%; padding: 8px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: 0.2s; }
-            .btn-reset:hover { background: #e0e0e0; }
-            
-            /* Map Overlay Styles */
-            .map-overlay-shortcuts { position: absolute; bottom: 20px; left: 20px; font-size: 12px; color: #444; background: rgba(255, 255, 255, 0.9); padding: 10px 15px; border-radius: 6px; border: 1px solid #ccc; box-shadow: 0 2px 6px rgba(0,0,0,0.15); z-index: 20; pointer-events: none; line-height: 1.6; }
-            
-            #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
-            #svg-container:active { cursor: grabbing; }
-            #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
-            .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
-            .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
-            .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-            .data-table tr:hover { background: #f1f1f1; }
-            .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
-            .data-table a:hover { text-decoration: underline; }
-            #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
-            #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-            #popup td { padding: 6px; border-bottom: 1px solid #eee; }
-            #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
-            
-            svg { width: 100%; height: 100%; display: block; pointer-events: all; }
-            text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
-            .is-panning #zoom-group { pointer-events: none !important; }
-            
-            .bms-poly { fill: rgba(0, 85, 255, 0.3); stroke: blue; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
-            .bms-poly:hover { fill: rgba(0, 85, 255, 0.6); stroke-width: 2.0; }
-            .fs-poly { fill: rgba(255, 0, 0, 0.2); stroke: red; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
-            .fs-poly:hover { fill: rgba(255, 0, 0, 0.6); stroke-width: 2.0; }
-            .bms-poly.is-selected { fill: rgba(0, 85, 255, 0.7) !important; stroke-width: 2.5 !important; stroke: blue !important; }
-            .fs-poly.is-selected { fill: rgba(255, 0, 0, 0.7) !important; stroke-width: 2.5 !important; stroke: red !important; }
-        </style>
-    </head>
-    <body onload="initUI()">
-        <div id="top-bar">
-            <strong style="margin-right: 20px; font-size: 18px; letter-spacing: 1px;"><span id="mode-title">US-PAO-EM86-1</span></strong>
-            <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
-            <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
-            <button id="btn-export-table" class="view-btn" style="display: none; background: #28a745; margin-left: auto;">📥 Export Current Mappings</button>
-        </div>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>US-PAO-EM86-1 Debugger</title>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <script src="https://unpkg.com/polygon-clipping@0.15.3/dist/polygon-clipping.umd.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="all_alignments_data.js"></script>
+    <style>
+        body { margin: 0; padding: 0; overflow: hidden; font-family: sans-serif; background: #f0f0f0; }
+        #top-bar { position: absolute; top: 0; left: 0; width: 100%; height: 50px; background: #222; color: white; display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100; }
+        .view-btn { padding: 8px 16px; margin-right: 10px; cursor: pointer; border: none; background: #444; color: white; border-radius: 4px; font-size: 14px; font-weight: bold; transition: background 0.2s; }
+        .view-btn.active { background: #0066ff; }
+        .view-btn:hover:not(.active) { background: #666; }
+        #mode-select { width: 100%; padding: 8px; margin-bottom: 15px; border-radius: 4px; font-size: 13px; font-weight: bold; background: #f0f0f0; color: #333; border: 1px solid #ccc; outline: none; cursor: pointer; }
+        #main-content { display: flex; flex-direction: row; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow: hidden; }
+        
+        /* Sidebar Styles */
+        #sidebar { width: 320px; flex-shrink: 0; background: white; padding: 20px; box-sizing: border-box; box-shadow: 2px 0 8px rgba(0,0,0,0.1); z-index: 10; overflow-y: auto; display: flex; flex-direction: column; }
+        #sidebar h3 { margin: 0 0 12px 0; font-size: 16px; color: #222; }
+        #sidebar label.legend { display: block; margin-bottom: 8px; font-weight: bold; cursor: pointer; }
+        .legend-bms { color: blue; }
+        .legend-fs { color: red; }
+        
+        .manual-align { margin-top: 15px; border-top: 1px solid #ccc; padding-top: 15px; transition: opacity 0.3s; }
+        .manual-align label.adj-label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; font-weight: normal; cursor: pointer; }
+        .manual-align input[type="number"] { width: 80px; padding: 4px; border: 1px solid #ccc; border-radius: 3px; font-family: monospace; }
+        
+        /* Uniform Button Styles */
+        .btn-reset { margin-top: 10px; width: 100%; padding: 8px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; transition: 0.2s; }
+        .btn-reset:hover { background: #e0e0e0; }
+        
+        /* Map Overlay Styles */
+        .map-overlay-shortcuts { position: absolute; bottom: 20px; left: 20px; font-size: 12px; color: #444; background: rgba(255, 255, 255, 0.9); padding: 10px 15px; border-radius: 6px; border: 1px solid #ccc; box-shadow: 0 2px 6px rgba(0,0,0,0.15); z-index: 20; pointer-events: none; line-height: 1.6; }
+        
+        #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
+        #svg-container:active { cursor: grabbing; }
+        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
+        .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+        .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
+        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .data-table tr:hover { background: #f1f1f1; }
+        .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
+        .data-table a:hover { text-decoration: underline; }
+        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+        #popup td { padding: 6px; border-bottom: 1px solid #eee; }
+        #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
+        
+        svg { width: 100%; height: 100%; display: block; pointer-events: all; }
+        text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
+        .is-panning #zoom-group { pointer-events: none !important; }
+        
+        .bms-poly { fill: rgba(0, 85, 255, 0.3); stroke: blue; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+        .bms-poly:hover { fill: rgba(0, 85, 255, 0.6); stroke-width: 2.0; }
+        .fs-poly { fill: rgba(255, 0, 0, 0.2); stroke: red; stroke-width: 1.0; cursor: pointer; shape-rendering: optimizeSpeed; }
+        .fs-poly:hover { fill: rgba(255, 0, 0, 0.6); stroke-width: 2.0; }
+        .bms-poly.is-selected { fill: rgba(0, 85, 255, 0.7) !important; stroke-width: 2.5 !important; stroke: blue !important; }
+        .fs-poly.is-selected { fill: rgba(255, 0, 0, 0.7) !important; stroke-width: 2.5 !important; stroke: red !important; }
+    </style>
+</head>
+<body onload="initUI()">
+    <div id="top-bar">
+        <strong style="margin-right: 20px; font-size: 18px; letter-spacing: 1px;"><span id="mode-title">US-PAO-EM86-1</span></strong>
+        <button id="btn-map" class="view-btn active" onclick="switchView('map')">Map View</button>
+        <button id="btn-table" class="view-btn" onclick="switchView('table')">Table View</button>
+        <button id="btn-export-table" class="view-btn" style="display: none; background: #28a745; margin-left: auto;">📥 Export Current Mappings</button>
+    </div>
 
-        <div id="main-content">
-            <div id="sidebar">
-                <h3>Layer Toggles</h3>
-                <label class="legend legend-bms"><input type="checkbox" id="toggle-bms" checked> Show BMS Zones</label>
-                <label class="legend legend-fs"><input type="checkbox" id="toggle-fs" checked> Show Floor Scope</label>
+    <div id="main-content">
+        <div id="sidebar">
+            <h3>Layer Toggles</h3>
+            <label class="legend legend-bms"><input type="checkbox" id="toggle-bms" checked> Show BMS Zones</label>
+            <label class="legend legend-fs"><input type="checkbox" id="toggle-fs" checked> Show Floor Scope</label>
+            
+            <div class="manual-align" id="manual-align-box">
+                <h3>Manual Alignment UI</h3>
+                <select id="mode-select" onchange="switchMode()"></select>
                 
-                <div class="manual-align" id="manual-align-box">
-                    <h3>Manual Alignment UI</h3>
-                    <select id="mode-select" onchange="switchMode()"></select>
-                    
-                    <label class="adj-label" style="margin-top: 10px;">Translate X: <input type="number" id="adj-x" step="5"></label>
-                    <label class="adj-label">Translate Y: <input type="number" id="adj-y" step="5"></label>
-                    <label class="adj-label">Scale (Aspect): <input type="number" id="adj-s" step="0.01"></label>
-                    <label class="adj-label">Scale X: <input type="number" id="adj-sx" step="0.01"></label>
-                    <label class="adj-label">Scale Y: <input type="number" id="adj-sy" step="0.01"></label>
-                    <label class="adj-label">Rotate (°): <input type="number" id="adj-r" step="0.5"></label>
-                    
-                    <button class="btn-reset" onclick="resetZoom()">⌂ Reset Map View</button>
-                    <button class="btn-reset" onclick="resetAlignment()">⟲ Reset Alignment</button>
-                    <button id="btn-save" class="btn-reset" onclick="saveAlignment()">💾 Save Current Alignment</button>
-                </div>
-
-                <div class="manual-align">
-                    <h3>Propagate Updates</h3>
-                    <button id="btn-regen" class="btn-reset" onclick="regenerateMappings()">🔄 Regenerate Mappings</button>
-                    <button id="download-alignments-btn" class="btn-reset">📥 Download Updated Alignments</button>
-                </div>
+                <label class="adj-label" style="margin-top: 10px;">Translate X: <input type="number" id="adj-x" step="5"></label>
+                <label class="adj-label">Translate Y: <input type="number" id="adj-y" step="5"></label>
+                <label class="adj-label">Scale (Aspect): <input type="number" id="adj-s" step="0.01"></label>
+                <label class="adj-label">Scale X: <input type="number" id="adj-sx" step="0.01"></label>
+                <label class="adj-label">Scale Y: <input type="number" id="adj-sy" step="0.01"></label>
+                <label class="adj-label">Rotate (°): <input type="number" id="adj-r" step="0.5"></label>
+                
+                <button class="btn-reset" onclick="resetZoom()">⌂ Reset Map View</button>
+                <button class="btn-reset" onclick="resetAlignment()">⟲ Reset Alignment</button>
+                <button id="btn-save" class="btn-reset" onclick="saveAlignment()">💾 Save Current Alignment</button>
             </div>
 
-            <div id="svg-container">
-                <div class="map-overlay-shortcuts">
-                    <b>Interactions:</b><br>
-                    🛑 <b>ALT + Click:</b> View FS Info<br>
-                    🔷 <b>CTRL + Click:</b> View BMS Info
-                </div>
-                <svg id="map-svg" viewBox="-150.80686 -150.43796000000006 1687.6352200000001 1805.9323200000001">
-                    <g id="zoom-group">
-                        <g id="fs-layer">
-                            <g>
+            <div class="manual-align">
+                <h3>Propagate Updates</h3>
+                <button id="btn-regen" class="btn-reset" onclick="regenerateMappings()">🔄 Regenerate Mappings</button>
+                <button id="download-alignments-btn" class="btn-reset">📥 Download Updated Alignments</button>
+            </div>
+        </div>
+
+        <div id="svg-container">
+            <div class="map-overlay-shortcuts">
+                <b>Interactions:</b><br>
+                🛑 <b>ALT + Click:</b> View FS Info<br>
+                🔷 <b>CTRL + Click:</b> View BMS Info
+            </div>
+            <svg id="map-svg" viewBox="-150.80686 -150.43796000000006 1687.6352200000001 1805.9323200000001">
+                <g id="zoom-group">
+                    <g id="fs-layer">
+                        <g>
 <polygon id="fs-poly-US-PAO-EM86-1-1A0-0" data-feature-id="US-PAO-EM86-1-1A0" points="722.2299,352.6539 722.2299,416.6539 722.2924,416.6539 722.2924,419.0289 640.1779,419.0289 514.1779,419.0289 514.1779,486.7942999999999 461.1093,486.7942999999999 461.1093,287.55639999999994 461.1093,278.55639999999994 503.4032,278.55639999999994 503.4032,274.68139999999994 649.1532,274.68139999999994 649.1532,278.55639999999994 724.6674,278.55639999999994 724.6674,352.6539 722.2299,352.6539" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-EM86-1-1A0&quot;, &quot;Space Class&quot;: &quot;Lobby&quot;, &quot;Title&quot;: &quot;1A0 | Lobby&quot;, &quot;Area&quot;: &quot;285 ft&lt;sup&gt;2&lt;/sup&gt;&quot;, &quot;_cx&quot;: 582.9188785429277, &quot;_cy&quot;: 356.7807476198743}"></polygon>
 <text x="582.9188785429277" y="356.7807476198743" fill="#8b0000" data-cx="582.9188785429277" data-cy="356.7807476198743">1A0</text>
 </g>
@@ -314,9 +314,9 @@
 <polygon id="fs-poly-US-PAO-EM86-1-C109-0" data-feature-id="US-PAO-EM86-1-C109" points="387.4433,287.55639999999994 387.4433,622.2535999999999 347.5963,622.2535999999999 347.5963,559.2535999999999 347.5963,496.2535999999999 347.5963,433.2536 275.5963,433.2536 275.5963,390.4891 347.5963,390.4891 347.5963,327.4891 347.5963,264.4891 275.5963,264.4891 275.5963,221.68139999999994 418.0,221.68139999999994 418.0,214.18139999999994 453.9024,214.18139999999994 453.9024,217.47810000000004 458.625,217.47810000000004 458.625,271.80639999999994 454.875,271.80639999999994 454.875,275.18139999999994 459.1458,275.18139999999994 459.1458,278.55639999999994 461.1093,278.55639999999994 461.1093,287.55639999999994 387.4433,287.55639999999994" class="fs-poly" data-info="{&quot;Layer&quot;: &quot;Floor Scope&quot;, &quot;Room ID&quot;: &quot;US-PAO-EM86-1-C109&quot;, &quot;Space Class&quot;: &quot;Team Circulation&quot;, &quot;Title&quot;: &quot;C109 | Team Circulation&quot;, &quot;Area&quot;: &quot;188 ft&lt;sup&gt;2&lt;/sup&gt;&quot;, &quot;_cx&quot;: 365.19763223634715, &quot;_cy&quot;: 369.31341940038726}"></polygon>
 <text x="365.19763223634715" y="369.31341940038726" fill="#8b0000" data-cx="365.19763223634715" data-cy="369.31341940038726">C109</text>
 </g>
-                        </g>
-                        <g id="bms-wrapper">
-                            <g id="bms-layer-US-PAO-EM86-First_Floor" class="bms-layer-group" style="display:none;">
+                    </g>
+                    <g id="bms-wrapper">
+                        <g id="bms-layer-US-PAO-EM86-First_Floor" class="bms-layer-group" style="display:none;">
 <g>
 <polygon id="bms-poly-us-pao-em86_vav_rh_1-1-3-0" data-feature-id="us-pao-em86_vav_rh_1-1-3" points="12.0,107.0 88.0,183.0 176.0,183.0 176.0,130.0 179.0,127.0 208.0,127.0 208.0,107.0 12.0,107.0" class="bms-poly" data-info="{&quot;Layer&quot;: &quot;BMS HVAC&quot;, &quot;Zone ID&quot;: &quot;us-pao-em86_vav_rh_1-1-3&quot;, &quot;Data Name&quot;: &quot;VAV RH 1-1-3&quot;, &quot;_cx&quot;: 116.18549320809484, &quot;_cy&quot;: 139.65996445053244}"></polygon>
 <text x="116.18549320809484" y="139.65996445053244" fill="#000080" data-cx="116.18549320809484" data-cy="139.65996445053244">1-1-3</text>
@@ -374,24 +374,24 @@
 <text x="264.43595916795067" y="500.6493644067797" fill="#000080" data-cx="264.43595916795067" data-cy="500.6493644067797">idf</text>
 </g>
 </g>
-                        </g>
                     </g>
-                </svg>
-            </div>
+                </g>
+            </svg>
         </div>
-        
-        <div id="popup"></div>
+    </div>
+    
+    <div id="popup"></div>
 
-        <div id="table-container">
-            <table class="data-table">
-                <thead>
-                    <tr>
-                        <th>Floor Scope Room</th>
-                        <th>Mapped BMS Zones</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-1A0')">1A0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em86_vav_rh_1-1-4')">us-pao-em86_vav_rh_1-1-4 (Space: 100% | Zone: 100%)</a></td></tr>
+    <div id="table-container">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>Floor Scope Room</th>
+                    <th>Mapped BMS Zones</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-1A0')">1A0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em86_vav_rh_1-1-4')">us-pao-em86_vav_rh_1-1-4 (Space: 100% | Zone: 100%)</a></td></tr>
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-1A1')">1A1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em86_ac-3_interface')">us-pao-em86_ac-3_interface (Space: 100% | Zone: 0%)</a></td></tr>
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-1AJ01')">1AJ01</a></td><td>Not Served</td></tr>
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-1AR01')">1AR01</a></td><td>Not Served</td></tr>
@@ -443,832 +443,916 @@
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-C107')">C107</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em86_vav_rh_1-1-2')">us-pao-em86_vav_rh_1-1-2 (Space: 100% | Zone: 34%)</a></td></tr>
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-C108')">C108</a></td><td>Not Served</td></tr>
 <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM86-1-C109')">C109</a></td><td>Not Served</td></tr>
-                </tbody>
-            </table>
-        </div>
+            </tbody>
+        </table>
+    </div>
 
-        <script>
-            // --- Safe LocalStorage Fallback with Parent-Child Communication ---
-            let sessionAlignments = {};
-            let isDirty = false;
-            
-            // Ping the parent window to keep it aware of unsaved changes
-            function setDirty(state) {
-                if (isDirty !== state) {
-                    isDirty = state;
-                    window.parent.postMessage({ type: state ? 'MARK_DIRTY' : 'MARK_CLEAN' }, '*');
-                }
+    <script>
+        // --- Safe LocalStorage Fallback with Parent-Child Communication ---
+        let sessionAlignments = {};
+        let isDirty = false;
+        
+        function setDirty(state) {
+            if (isDirty !== state) {
+                isDirty = state;
+                window.parent.postMessage({ type: state ? 'MARK_DIRTY' : 'MARK_CLEAN' }, '*');
             }
+        }
 
-            // Listen for the parent handing down saved alignments from memory, OR a forced save command
-            window.addEventListener('message', (event) => {
-                if (event.data && event.data.type === 'PROVIDE_ALIGNMENTS') {
-                    const parentAlignments = event.data.alignments;
-                    if (parentAlignments && Object.keys(parentAlignments).length > 0) {
-                        sessionAlignments = Object.assign(sessionAlignments, parentAlignments);
-                        let updated = false;
-                        for (let bmsId in bmsConfigs) {
-                            if (parentAlignments[bmsId]) {
-                                bmsConfigs[bmsId].transform = JSON.parse(JSON.stringify(parentAlignments[bmsId]));
-                                updated = true;
-                            }
-                        }
-                        if (updated && activeMode) {
-                            applyAlignMode(activeMode); 
+        window.addEventListener('message', (event) => {
+            if (event.data && event.data.type === 'PROVIDE_ALIGNMENTS') {
+                const parentAlignments = event.data.alignments;
+                if (parentAlignments && Object.keys(parentAlignments).length > 0) {
+                    sessionAlignments = Object.assign(sessionAlignments, parentAlignments);
+                    let updated = false;
+                    for (let bmsId in bmsConfigs) {
+                        if (parentAlignments[bmsId]) {
+                            bmsConfigs[bmsId].transform = JSON.parse(JSON.stringify(parentAlignments[bmsId]));
+                            updated = true;
                         }
                     }
-                } else if (event.data && event.data.type === 'FORCE_SAVE') {
-                    saveAlignment(true);
-                }
-            });
-
-            window.parent.postMessage({ type: 'REQUEST_ALIGNMENTS' }, '*');
-
-            function getSavedAlignments() {
-                try {
-                    return JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
-                } catch (e) {
-                    return sessionAlignments;
-                }
-            }
-
-            function setSavedAlignments(data) {
-                try {
-                    localStorage.setItem('saved_floor_alignments', JSON.stringify(data));
-                } catch (e) {
-                    sessionAlignments = data;
-                }
-            }
-            // ------------------------------------------------
-
-            const fsCx = 693.01075;
-            const fsCy = 752.5282;
-            const allFsPts = [[722.2299, 352.6539], [722.2299, 416.6539], [722.2924, 416.6539], [722.2924, 419.0289], [640.1779, 419.0289], [514.1779, 419.0289], [514.1779, 486.7942999999999], [461.1093, 486.7942999999999], [461.1093, 287.55639999999994], [461.1093, 278.55639999999994], [503.4032, 278.55639999999994], [503.4032, 274.68139999999994], [649.1532, 274.68139999999994], [649.1532, 278.55639999999994], [724.6674, 278.55639999999994], [724.6674, 352.6539], [722.2299, 352.6539], [931.5, 278.55639999999994], [931.5, 327.18139999999994], [858.25, 327.18139999999994], [858.25, 278.18139999999994], [882.8242, 278.18139999999994], [882.8242, 278.55639999999994], [931.5, 278.55639999999994], [640.1779, 486.5442999999999], [640.1779, 419.0289], [722.2924, 419.0289], [722.2924, 486.5442999999999], [640.1779, 486.5442999999999], [697.1674, 592.1452999999999], [697.1674, 655.1452999999999], [719.7299, 655.1452999999999], [719.7299, 762.8952999999999], [719.7273, 765.6452999999999], [586.6674, 765.6452999999999], [586.6674, 551.4009], [719.8549, 551.4009], [719.8549, 592.1452999999999], [697.1674, 592.1452999999999], [586.6674, 551.4009], [586.6674, 765.6452999999999], [463.1093, 765.6452999999999], [463.1093, 551.4009], [586.6674, 551.4009], [640.1779, 486.5442999999999], [514.1779, 486.5442999999999], [514.1779, 419.0289], [640.1779, 419.0289], [640.1779, 486.5442999999999], [1379.959, 904.1510999999999], [1379.959, 1032.6511], [1383.584, 1032.6511], [1383.584, 1033.9939], [1385.8965, 1033.9939], [1385.8965, 1070.0376999999999], [1380.1192, 1070.0376999999999], [1379.959, 1285.7235], [1380.1192, 1285.7235], [1380.1192, 1299.4735], [1379.959, 1299.4735], [1379.959, 1310.9939], [1386.334, 1310.9939], [1386.334, 1346.8064], [1379.959, 1346.8064], [1379.959, 1499.1814], [1272.75, 1499.1814], [1272.75, 1503.8401], [1235.75, 1503.8401], [1235.75, 1499.1814], [1218.5424, 1499.1814], [1218.5424, 1502.4314], [1215.2924, 1502.4314], [1215.2924, 1499.1814], [1207.25, 1499.1814], [1207.25, 1502.4314], [1166.5, 1502.4314], [1166.5, 1499.1814], [1163.8252, 1499.1814], [1163.8252, 1499.0553], [1149.8252, 1499.0553], [1149.8252, 1499.1814], [1150.115, 1499.1814], [1150.115, 1501.9314], [1123.1785, 1501.994], [1123.1785, 1498.994], [955.1785, 1498.994], [955.1785, 1501.994], [931.6785, 1501.994], [931.6785, 1499.0553], [847.4403, 1498.9314], [847.4403, 1505.0], [771.4403, 1505.0], [771.4403, 1501.9314], [772.7715, 1501.9314], [772.7715, 1383.8583999999998], [791.7299, 1383.8583999999998], [791.7299, 887.3815999999999], [791.7299, 655.1452999999999], [791.7299, 486.5442999999999], [791.7299, 352.6539], [724.6674, 352.6539], [724.6674, 278.55639999999994], [737.2995, 278.55639999999994], [737.2995, 278.18139999999994], [858.25, 278.18139999999994], [858.25, 327.18139999999994], [931.5, 327.18139999999994], [931.5, 278.55639999999994], [931.5, 271.80639999999994], [926.2178, 271.80639999999994], [926.2178, 218.55549999999994], [934.25, 218.55549999999994], [934.25, 147.27649999999994], [931.5, 147.27649999999994], [931.5, 102.99389999999994], [934.5, 102.99389999999994], [934.5, 38.30639999999994], [928.25, 38.30639999999994], [928.25, 1.4763000000000375], [930.75, 1.4763000000000375], [930.75, 2.2243999999998323], [939.6563, 2.2243999999998323], [939.6563, 5.224399999999832], [1107.6563, 5.224399999999832], [1107.6563, 2.2243999999998323], [1114.3125, 2.2243999999998323], [1114.3125, 0.05639999999993961], [1150.75, 0.05639999999993961], [1150.75, 0.3063999999999396], [1200.8125, 0.3063999999999396], [1200.8125, 5.93139999999994], [1201.2244, 5.93139999999994], [1347.2244, 5.93139999999994], [1347.2244, 0.4313999999999396], [1386.209, 0.4313999999999396], [1386.209, 39.266799999999876], [1380.3965, 39.266799999999876], [1380.3965, 169.24389999999994], [1383.959, 169.24389999999994], [1383.959, 170.15110000000004], [1385.709, 170.15110000000004], [1385.709, 205.97810000000004], [1383.1524, 205.97810000000004], [1383.1524, 219.97810000000004], [1385.959, 219.97810000000004], [1385.959, 256.15110000000004], [1379.709, 256.15110000000004], [1379.709, 378.99389999999994], [1383.459, 378.99389999999994], [1383.459, 383.21360000000004], [1385.959, 383.21360000000004], [1385.959, 422.03769999999986], [1379.6192, 422.03769999999986], [1379.6192, 436.03769999999986], [1385.959, 436.03769999999986], [1385.959, 473.15110000000004], [1379.959, 473.15110000000004], [1379.959, 600.9938999999999], [1383.709, 601.9010999999999], [1385.834, 601.9010999999999], [1385.834, 637.9752], [1379.6192, 637.9752], [1379.6192, 651.9752], [1385.959, 651.9752], [1385.959, 687.9010999999999], [1383.584, 687.9010999999999], [1383.584, 687.9938999999999], [1379.959, 687.9938999999999], [1379.959, 816.9938999999999], [1383.584, 817.6510999999999], [1386.1465, 817.6510999999999], [1386.1465, 854.1627], [1380.1192, 854.1627], [1380.1192, 868.1627], [1386.1465, 868.1627], [1386.1465, 904.1510999999999], [1379.959, 904.1510999999999], [719.7273, 765.6452999999999], [719.6674, 827.3952999999999], [586.6674, 827.3952999999999], [586.6674, 765.6452999999999], [719.7273, 765.6452999999999], [463.1093, 967.8688999999999], [720.4799, 967.8688999999999], [720.4799, 1037.3689], [463.1093, 1037.3689], [463.1093, 967.8688999999999], [719.1674, 1037.3689], [719.1674, 1109.3689], [661.8593, 1109.3689], [661.8593, 1037.3689], [719.1674, 1037.3689], [661.8593, 1037.3689], [661.8593, 1109.3689], [660.1093, 1109.3689], [660.1093, 1165.5369], [459.3593, 1165.5369], [459.3593, 1037.3689], [661.8593, 1037.3689], [772.7715, 1383.8583999999998], [772.7715, 1501.9314], [691.5509, 1501.9314], [691.5509, 1383.8583999999998], [693.9884, 1383.8583999999998], [721.9174, 1383.8583999999998], [772.7715, 1383.8583999999998], [691.5509, 1386.3583999999998], [691.5509, 1501.9314], [468.4068, 1501.9314], [468.4068, 1497.1814], [461.4173, 1497.1814], [461.4173, 1386.3583999999998], [691.5509, 1386.3583999999998], [466.8593, 827.3952999999999], [720.4799, 827.3952999999999], [720.4799, 967.8688999999999], [463.1093, 967.8688999999999], [463.1093, 887.3815999999999], [466.8593, 887.3815999999999], [466.8593, 827.3952999999999], [459.3593, 1037.3689], [459.3593, 1165.5369], [463.1093, 1165.5369], [463.1093, 1316.4926], [459.3593, 1316.4926], [459.3593, 1386.3583999999998], [461.4173, 1386.3583999999998], [461.4173, 1497.1814], [430.4928, 1497.1814], [430.4928, 1494.1814], [262.4928, 1494.1814], [262.4928, 1497.1814], [254.4928, 1497.1814], [232.7513, 1497.1814], [232.7513, 1469.3689], [159.1263, 1469.3689], [159.1263, 1406.0186999999999], [7.0, 1406.0186999999999], [7.0, 1068.139], [-0.25, 1068.139], [-0.25, 1031.6521], [7.0, 1031.6521], [7.0, 901.2438999999999], [-0.25, 901.2438999999999], [-0.25, 865.7639999999999], [0.0, 865.7639999999999], [0.0, 859.1709], [156.334, 859.1709], [351.209, 859.1709], [382.5263, 859.1709], [382.5263, 889.8190999999999], [463.1093, 889.8190999999999], [463.1093, 1037.3689], [459.3593, 1037.3689], [719.1674, 1165.5369], [719.1674, 1316.4926], [463.1093, 1316.4926], [463.1093, 1165.5369], [660.1093, 1165.5369], [719.1674, 1165.5369], [232.7513, 1469.3689], [232.7513, 1497.1814], [228.0833, 1497.1814], [228.0833, 1501.9314], [156.7923, 1501.9314], [156.7923, 1469.3689], [232.7513, 1469.3689], [156.7923, 1469.3689], [156.7923, 1501.9314], [2.25, 1501.9314], [2.25, 1410.6867], [7.0, 1410.6867], [7.0, 1406.0186999999999], [159.1263, 1406.0186999999999], [159.1263, 1469.3689], [156.7923, 1469.3689], [399.4433, 688.1188999999999], [399.4433, 859.1709], [382.5263, 859.1709], [351.209, 859.1709], [351.209, 688.1188999999999], [387.4433, 688.1188999999999], [399.4433, 688.1188999999999], [586.6674, 765.6452999999999], [586.6674, 827.3952999999999], [466.8593, 827.3952999999999], [466.8593, 765.6452999999999], [586.6674, 765.6452999999999], [347.5963, 559.2535999999999], [347.5963, 622.2535999999999], [275.5963, 622.2535999999999], [275.5963, 559.2535999999999], [347.5963, 559.2535999999999], [347.5963, 496.2535999999999], [347.5963, 559.2535999999999], [275.5963, 559.2535999999999], [275.5963, 496.2535999999999], [347.5963, 496.2535999999999], [347.5963, 433.2536], [347.5963, 496.2535999999999], [275.5963, 496.2535999999999], [275.5963, 433.2536], [347.5963, 433.2536], [275.5963, 433.2536], [275.5963, 496.2535999999999], [203.5963, 496.2535999999999], [203.5963, 433.2536], [275.5963, 433.2536], [275.5963, 496.2535999999999], [275.5963, 559.2535999999999], [203.5963, 559.2535999999999], [203.5963, 496.2535999999999], [275.5963, 496.2535999999999], [275.5963, 559.2535999999999], [275.5963, 622.2535999999999], [203.5963, 622.2535999999999], [203.5963, 559.2535999999999], [275.5963, 559.2535999999999], [351.209, 688.1188999999999], [351.209, 859.1709], [156.334, 859.1709], [156.334, 688.1188999999999], [351.209, 688.1188999999999], [347.5963, 327.4891], [347.5963, 390.4891], [275.5963, 390.4891], [275.5963, 327.4891], [347.5963, 327.4891], [347.5963, 264.4891], [347.5963, 327.4891], [275.5963, 327.4891], [275.5963, 264.4891], [347.5963, 264.4891], [203.5963, 264.4891], [275.5963, 264.4891], [275.5963, 327.4891], [203.5963, 327.4891], [203.5963, 264.4891], [203.5963, 327.4891], [275.5963, 327.4891], [275.5963, 390.4891], [203.5963, 390.4891], [203.5963, 327.4891], [156.334, 688.1188999999999], [156.334, 859.1709], [0.0, 859.1709], [0.0, 816.0563999999999], [7.125, 816.0563999999999], [7.125, 685.7330999999999], [112.3143, 685.7443999999999], [112.3143, 688.1188999999999], [156.334, 688.1188999999999], [184.3143, 327.4891], [184.3143, 390.4891], [112.3143, 390.4891], [112.3143, 327.4891], [184.3143, 327.4891], [184.3143, 264.4891], [184.3143, 327.4891], [112.3143, 327.4891], [112.3143, 264.4891], [184.3143, 264.4891], [40.3143, 264.4891], [112.3143, 264.4891], [112.3143, 327.4891], [40.3143, 327.4891], [40.3143, 264.4891], [40.3143, 327.4891], [112.3143, 327.4891], [112.3143, 390.4891], [40.3143, 390.4891], [40.3143, 327.4891], [184.3143, 559.2535999999999], [184.3143, 622.2535999999999], [112.3143, 622.2535999999999], [112.3143, 559.2535999999999], [184.3143, 559.2535999999999], [184.3143, 496.2535999999999], [184.3143, 559.2535999999999], [112.3143, 559.2535999999999], [112.3143, 496.2535999999999], [184.3143, 496.2535999999999], [184.3143, 433.2536], [184.3143, 496.2535999999999], [112.3143, 496.2535999999999], [112.3143, 433.2536], [184.3143, 433.2536], [112.3143, 433.2536], [112.3143, 496.2535999999999], [40.3143, 496.2535999999999], [40.3143, 433.2536], [112.3143, 433.2536], [112.3143, 496.2535999999999], [112.3143, 559.2535999999999], [40.3143, 559.2535999999999], [40.3143, 496.2535999999999], [112.3143, 496.2535999999999], [112.3143, 559.2535999999999], [112.3143, 622.2535999999999], [40.3143, 622.2535999999999], [40.3143, 559.2535999999999], [112.3143, 559.2535999999999], [463.1093, 551.4009], [463.1093, 765.6452999999999], [466.8593, 765.6452999999999], [466.8593, 827.3952999999999], [466.8593, 887.3815999999999], [463.1093, 887.3815999999999], [463.1093, 889.8190999999999], [382.5263, 889.8190999999999], [382.5263, 859.1709], [399.4433, 859.1709], [399.4433, 688.1188999999999], [387.4433, 688.1188999999999], [387.4433, 622.2535999999999], [387.4433, 287.55639999999994], [461.1093, 287.55639999999994], [461.1093, 484.4192999999999], [461.1093, 486.5442999999999], [461.1093, 551.4009], [463.1093, 551.4009], [722.2924, 486.5442999999999], [722.2924, 551.4009], [719.8549, 551.4009], [586.6674, 551.4009], [463.1093, 551.4009], [461.1093, 551.4009], [461.1093, 486.7942999999999], [514.1779, 486.7942999999999], [514.1779, 486.5442999999999], [640.1779, 486.5442999999999], [722.2924, 486.5442999999999], [791.7299, 486.5442999999999], [791.7299, 655.1452999999999], [791.7299, 887.3815999999999], [720.4799, 887.3815999999999], [720.4799, 827.3952999999999], [719.6674, 827.3952999999999], [719.7299, 762.8952999999999], [719.7299, 655.1452999999999], [697.1674, 655.1452999999999], [697.1674, 592.1452999999999], [719.8549, 592.1452999999999], [719.8549, 551.4009], [722.2924, 551.4009], [722.2924, 486.5442999999999], [722.2924, 416.6539], [722.2299, 416.6539], [722.2299, 352.6539], [791.7299, 352.6539], [791.7299, 486.5442999999999], [791.7299, 887.3815999999999], [791.7299, 1383.8583999999998], [770.334, 1383.8583999999998], [721.9174, 1383.8583999999998], [721.9174, 1316.4926], [719.1674, 1316.4926], [719.1674, 1165.5369], [721.9174, 1165.5369], [721.9174, 1109.3689], [719.1674, 1109.3689], [719.1674, 1037.3689], [720.4799, 1037.3689], [720.4799, 887.3815999999999], [791.7299, 887.3815999999999], [721.9174, 1165.5369], [660.1093, 1165.5369], [660.1093, 1109.3689], [721.9174, 1109.3689], [721.9174, 1165.5369], [721.9174, 1316.4926], [721.9174, 1383.8583999999998], [691.5509, 1383.8583999999998], [691.5509, 1386.3583999999998], [459.3593, 1386.3583999999998], [459.3593, 1317.6596], [459.3593, 1316.4926], [721.9174, 1316.4926], [387.4433, 622.2535999999999], [387.4433, 688.1188999999999], [351.209, 688.1188999999999], [156.334, 688.1188999999999], [112.3143, 688.1188999999999], [112.3143, 622.2535999999999], [387.4433, 622.2535999999999], [112.3013, 390.4891], [112.3143, 433.2536], [40.3143, 433.2536], [40.3143, 496.2535999999999], [40.3143, 559.2535999999999], [40.3143, 622.2535999999999], [112.3143, 622.2535999999999], [112.3075, 685.7443999999999], [7.125, 685.7330999999999], [7.125, 685.1655], [2.0, 685.1655], [2.0, 685.6813999999999], [-0.25, 685.6813999999999], [-0.25, 649.5139999999999], [-0.3125, 649.5139999999999], [-0.3125, 635.5139999999999], [-0.3125, 599.9313999999999], [7.0, 599.9313999999999], [7.0, 469.43139999999994], [-0.3125, 469.43139999999994], [-0.3125, 433.5139999999999], [-0.1875, 433.5139999999999], [-0.1875, 419.5139999999999], [-0.1875, 384.26099999999997], [2.25, 384.26099999999997], [2.25, 384.3153], [7.125, 384.3153], [7.125, 252.80639999999994], [0.0, 252.80639999999994], [0.0, 214.05639999999994], [38.75, 214.05639999999994], [38.75, 221.68139999999994], [112.25, 221.68139999999994], [112.263, 264.4891], [40.3143, 264.4891], [40.3143, 327.4891], [40.3143, 390.4891], [112.3013, 390.4891], [275.5963, 390.4891], [275.5963, 433.2536], [203.5963, 433.2536], [203.5963, 496.2535999999999], [203.5963, 559.2535999999999], [203.5963, 622.2535999999999], [184.3143, 622.2535999999999], [184.3143, 559.2535999999999], [184.3143, 496.2535999999999], [184.3143, 433.2536], [112.3143, 433.2536], [112.3013, 390.4891], [184.3143, 390.4891], [184.3143, 327.4891], [184.3143, 264.4891], [112.3143, 264.4891], [112.263, 264.4891], [112.25, 221.68139999999994], [185.75, 221.68139999999994], [185.75, 214.18139999999994], [221.9617, 214.18139999999994], [221.9617, 221.80639999999994], [235.9617, 221.80639999999994], [235.9617, 221.68139999999994], [275.5963, 221.68139999999994], [275.5963, 264.4891], [203.5963, 264.4891], [203.5963, 327.4891], [203.5963, 390.4891], [275.5963, 390.4891], [387.4433, 287.55639999999994], [387.4433, 622.2535999999999], [347.5963, 622.2535999999999], [347.5963, 559.2535999999999], [347.5963, 496.2535999999999], [347.5963, 433.2536], [275.5963, 433.2536], [275.5963, 390.4891], [347.5963, 390.4891], [347.5963, 327.4891], [347.5963, 264.4891], [275.5963, 264.4891], [275.5963, 221.68139999999994], [418.0, 221.68139999999994], [418.0, 214.18139999999994], [453.9024, 214.18139999999994], [453.9024, 217.47810000000004], [458.625, 217.47810000000004], [458.625, 271.80639999999994], [454.875, 271.80639999999994], [454.875, 275.18139999999994], [459.1458, 275.18139999999994], [459.1458, 278.55639999999994], [461.1093, 278.55639999999994], [461.1093, 287.55639999999994], [387.4433, 287.55639999999994]];
-            const buildingPrefix = "US-PAO-EM86-1";
-            
-            const bmsConfigs = {"US-PAO-EM86-First_Floor": {"transform": {"translate_x": -3.413, "translate_y": -816.022, "scale_aspect": 1.0, "scale_x": 2.23464, "scale_y": 2.22074, "rotate": 0.0}, "bounds": [6.587, 1380.8906000000002, 4.463979999999879, 1499.022], "cx": 317.5, "cy": 346.5, "pts": [[12.0, 107.0], [88.0, 183.0], [176.0, 183.0], [176.0, 130.0], [179.0, 127.0], [208.0, 127.0], [208.0, 107.0], [12.0, 107.0], [10.0, 109.0], [10.0, 311.0], [56.0, 311.0], [59.0, 313.0], [72.0, 313.0], [75.0, 311.0], [86.0, 311.0], [86.0, 185.0], [10.0, 109.0], [89.0, 186.0], [89.0, 311.0], [141.0, 311.0], [144.0, 313.0], [157.0, 313.0], [160.0, 311.0], [176.0, 311.0], [176.0, 186.0], [89.0, 186.0], [214.0, 134.0], [214.0, 146.0], [216.0, 149.0], [216.0, 221.0], [234.0, 221.0], [234.0, 194.0], [237.0, 191.0], [328.0, 191.0], [328.0, 159.0], [330.0, 156.0], [330.0, 134.0], [214.0, 134.0], [318.0, 274.0], [318.0, 298.0], [332.0, 298.0], [335.0, 301.0], [335.0, 369.0], [333.0, 372.0], [333.0, 385.0], [335.0, 388.0], [335.0, 472.0], [333.0, 475.0], [333.0, 488.0], [335.0, 491.0], [335.0, 511.0], [333.0, 514.0], [333.0, 527.0], [335.0, 530.0], [335.0, 628.0], [347.0, 628.0], [350.0, 626.0], [354.0, 626.0], [357.0, 629.0], [357.0, 683.0], [625.0, 683.0], [625.0, 10.0], [428.0, 10.0], [428.0, 131.0], [425.0, 134.0], [333.0, 134.0], [333.0, 156.0], [335.0, 159.0], [335.0, 225.0], [333.0, 228.0], [333.0, 241.0], [335.0, 244.0], [335.0, 271.0], [332.0, 274.0], [318.0, 274.0], [10.0, 397.0], [10.0, 638.0], [77.0, 638.0], [80.0, 641.0], [78.0, 645.0], [78.0, 658.0], [80.0, 661.0], [80.0, 683.0], [106.0, 683.0], [106.0, 674.0], [96.0, 674.0], [93.0, 672.0], [93.0, 669.0], [96.0, 667.0], [110.0, 667.0], [113.0, 670.0], [113.0, 683.0], [211.0, 683.0], [211.0, 621.0], [213.0, 618.0], [216.0, 618.0], [218.0, 621.0], [218.0, 628.0], [231.0, 628.0], [234.0, 626.0], [328.0, 626.0], [328.0, 604.0], [307.0, 604.0], [304.0, 602.0], [291.0, 602.0], [288.0, 604.0], [213.0, 604.0], [211.0, 601.0], [211.0, 583.0], [213.0, 580.0], [213.0, 557.0], [211.0, 554.0], [211.0, 437.0], [204.0, 437.0], [201.0, 435.0], [188.0, 435.0], [185.0, 437.0], [178.0, 437.0], [175.0, 434.0], [175.0, 397.0], [10.0, 397.0], [10.0, 645.0], [10.0, 683.0], [73.0, 683.0], [73.0, 661.0], [75.0, 658.0], [75.0, 645.0], [10.0, 645.0], [216.0, 557.0], [216.0, 580.0], [218.0, 583.0], [218.0, 597.0], [288.0, 597.0], [291.0, 599.0], [304.0, 599.0], [307.0, 597.0], [328.0, 597.0], [328.0, 534.0], [218.0, 534.0], [218.0, 554.0], [216.0, 557.0], [216.0, 390.0], [216.0, 403.0], [328.0, 403.0], [328.0, 388.0], [330.0, 385.0], [330.0, 372.0], [328.0, 369.0], [328.0, 353.0], [218.0, 353.0], [218.0, 387.0], [216.0, 390.0], [218.0, 258.0], [218.0, 346.0], [267.0, 346.0], [267.0, 291.0], [254.0, 291.0], [251.0, 288.0], [254.0, 284.0], [267.0, 284.0], [267.0, 258.0], [243.0, 258.0], [240.0, 256.0], [227.0, 256.0], [224.0, 258.0], [218.0, 258.0], [10.0, 318.0], [10.0, 390.0], [72.0, 390.0], [72.0, 316.0], [59.0, 316.0], [56.0, 318.0], [10.0, 318.0], [79.0, 318.0], [79.0, 390.0], [157.0, 390.0], [157.0, 316.0], [144.0, 316.0], [141.0, 318.0], [79.0, 318.0], [216.0, 410.0], [216.0, 423.0], [218.0, 426.0], [218.0, 458.0], [328.0, 458.0], [328.0, 410.0], [216.0, 410.0], [218.0, 465.0], [218.0, 527.0], [330.0, 527.0], [330.0, 514.0], [328.0, 511.0], [328.0, 495.0], [284.0, 495.0], [284.0, 511.0], [282.0, 514.0], [279.0, 514.0], [277.0, 511.0], [277.0, 465.0], [218.0, 465.0]]}};
-            const OVERLAP_OVERRIDES = {"default": 0.5, "desk": 0.4};
-            const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
-            let currentMapping = {"US-PAO-EM86-1-1A0": [{"id": "us-pao-em86_vav_rh_1-1-4", "data_name": "VAV RH 1-1-4", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1A1": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "0%"}], "US-PAO-EM86-1-1AJ01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1AR01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1AR02": [{"id": "us-pao-em86_ef-5", "data_name": "EF-5", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1AR03": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B0": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "93%"}], "US-PAO-EM86-1-1B1": [{"id": "us-pao-em86_vav_co_1-1-9", "data_name": "VAV CO 1-1-9", "space_pct": "100%", "zone_pct": "29%"}], "US-PAO-EM86-1-1B2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B4": [{"id": "us-pao-em86_vav_fc-1-1_idf", "data_name": "VAV CO 1-1-10 &amp; FC 1-1 IDF", "space_pct": "100%", "zone_pct": "72%"}], "US-PAO-EM86-1-1B5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B7": [{"id": "us-pao-em86_vav_co_1-1-7", "data_name": "VAV CO 1-1-7", "space_pct": "100%", "zone_pct": "71%"}], "US-PAO-EM86-1-1C0": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "94%"}], "US-PAO-EM86-1-1C1": [{"id": "us-pao-em86_vav_co_1-1-8", "data_name": "VAV CO 1-1-8", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1C2": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "1%"}], "US-PAO-EM86-1-1C3": [{"id": "us-pao-em86_tf-1-1", "data_name": "TF-1-1 Electrical Rm 105", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1C4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1C5": [{"id": "us-pao-em86_vav_co_1-1-9", "data_name": "VAV CO 1-1-9", "space_pct": "100%", "zone_pct": "26%"}], "US-PAO-EM86-1-1D0A": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0B": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0C": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0D": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0E": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0F": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D1": [{"id": "us-pao-em86_vav_co_1-1-6", "data_name": "VAV CO 1-1-6", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1D1A": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1B": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1C": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1D": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D2": [{"id": "us-pao-em86_vav_rh_1-1-1", "data_name": "VAV RH 1-1-1", "space_pct": "100%", "zone_pct": "99%"}], "US-PAO-EM86-1-1D2A": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "41%", "zone_pct": "3%"}, {"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "46%", "zone_pct": "4%"}], "US-PAO-EM86-1-1D2B": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D2C": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "4%"}], "US-PAO-EM86-1-1D2D": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3A": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3B": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3C": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3D": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3E": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3F": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C101": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C102": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "4%"}], "US-PAO-EM86-1-C103": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "3%"}], "US-PAO-EM86-1-C104": [{"id": "us-pao-em86_vav_fc-1-1_idf", "data_name": "VAV CO 1-1-10 &amp; FC 1-1 IDF", "space_pct": "100%", "zone_pct": "10%"}], "US-PAO-EM86-1-C105": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "5%"}], "US-PAO-EM86-1-C106": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "18%"}], "US-PAO-EM86-1-C107": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "34%"}], "US-PAO-EM86-1-C108": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C109": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}]};
-            const fsDetails = {"US-PAO-EM86-1-1A0": {"space_class": "Lobby", "area": 285}, "US-PAO-EM86-1-1A1": {"space_class": "Mechanical", "area": 25}, "US-PAO-EM86-1-1AJ01": {"space_class": "Janitorial", "area": 38}, "US-PAO-EM86-1-1AR01": {"space_class": "Restroom Building - Female", "area": 188}, "US-PAO-EM86-1-1AR02": {"space_class": "Restroom Building - Male", "area": 184}, "US-PAO-EM86-1-1AR03": {"space_class": "Shower Room Building - Gender Neutral", "area": 59}, "US-PAO-EM86-1-1B0": {"space_class": "Bench Lab", "area": 5890}, "US-PAO-EM86-1-1B1": {"space_class": "Phone Room", "area": 57}, "US-PAO-EM86-1-1B2": {"space_class": "MK", "area": 124}, "US-PAO-EM86-1-1B3": {"space_class": "Storage", "area": 29}, "US-PAO-EM86-1-1B4": {"space_class": "MDF", "area": 180}, "US-PAO-EM86-1-1B5": {"space_class": "Primary Circulation", "area": 67}, "US-PAO-EM86-1-1B6": {"space_class": "Storage", "area": 184}, "US-PAO-EM86-1-1B7": {"space_class": "Lounge", "area": 250}, "US-PAO-EM86-1-1C0": {"space_class": "Bench Lab", "area": 1887}, "US-PAO-EM86-1-1C1": {"space_class": "Bench Lab", "area": 268}, "US-PAO-EM86-1-1C2": {"space_class": "Maintenance", "area": 17}, "US-PAO-EM86-1-1C3": {"space_class": "Electrical", "area": 104}, "US-PAO-EM86-1-1C4": {"space_class": "Storage", "area": 57}, "US-PAO-EM86-1-1C5": {"space_class": "Phone Room", "area": 51}, "US-PAO-EM86-1-1D0A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0E": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0F": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1": {"space_class": "Meeting Room - Small", "area": 231}, "US-PAO-EM86-1-1D1A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2": {"space_class": "Meeting Room - Small", "area": 181}, "US-PAO-EM86-1-1D2A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3E": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3F": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-C100": {"space_class": "Primary Circulation", "area": 303}, "US-PAO-EM86-1-C101": {"space_class": "Primary Circulation", "area": 118}, "US-PAO-EM86-1-C102": {"space_class": "Primary Circulation", "area": 273}, "US-PAO-EM86-1-C103": {"space_class": "Primary Circulation", "area": 246}, "US-PAO-EM86-1-C104": {"space_class": "Primary Circulation", "area": 24}, "US-PAO-EM86-1-C105": {"space_class": "Primary Circulation", "area": 127}, "US-PAO-EM86-1-C106": {"space_class": "Primary Circulation", "area": 126}, "US-PAO-EM86-1-C107": {"space_class": "Team Circulation", "area": 194}, "US-PAO-EM86-1-C108": {"space_class": "Team Circulation", "area": 141}, "US-PAO-EM86-1-C109": {"space_class": "Team Circulation", "area": 188}};
-            
-            let activeMode = "";
-
-            function initUI() {
-                const select = document.getElementById('mode-select');
-                select.innerHTML = '';
-                const bmsKeys = Object.keys(bmsConfigs);
-                
-                for (const bmsId of bmsKeys) {
-                    select.innerHTML += `<option value="${bmsId}">Align: ${bmsId}</option>`;
-                }
-                
-                if (bmsKeys.length === 1) {
-                    select.style.display = 'none';
-                }
-                
-                activeMode = bmsKeys[0];
-                select.value = activeMode;
-                applyAlignMode(activeMode);
-            }
-
-            function getTransformMatrix(tx, ty, sx, sy, r, cx, cy, anchorX, anchorY) {
-                const svg = document.getElementById('map-svg');
-                let m = svg.createSVGMatrix();
-                m = m.translate(tx, -ty);
-                m = m.translate(anchorX, anchorY);
-                m = m.scaleNonUniform(sx, sy);
-                m = m.translate(-anchorX, -anchorY);
-                m = m.translate(cx, cy);
-                m = m.rotate(r);
-                m = m.translate(-cx, -cy);
-                return m;
-            }
-
-            function switchMode() {
-                if (activeMode) {
-                    saveAlignment(true);
-                }
-                
-                activeMode = document.getElementById('mode-select').value;
-                closePopup();
-                applyAlignMode(activeMode);
-            }
-
-            function applyAlignMode(activeBmsId) {
-                for (const [bmsId, config] of Object.entries(bmsConfigs)) {
-                    const group = document.getElementById(`bms-layer-${bmsId}`);
-                    group.style.display = 'inline';
-                    
-                    if (bmsId !== activeBmsId) {
-                        const tf = config.transform;
-                        const totalSx = tf.scale_aspect * tf.scale_x;
-                        const totalSy = tf.scale_aspect * tf.scale_y;
-                        const metrics = getTransformMetrics(bmsId, tf.scale_aspect, tf.scale_x, tf.scale_y, tf.rotate, tf.translate_x, tf.translate_y);
-                        
-                        const tTranslate = `translate(${tf.translate_x}, ${-tf.translate_y})`;
-                        const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
-                        const tRotate = `rotate(${tf.rotate}, ${config.cx}, ${config.cy})`;
-                        
-                        group.setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
-                        
-                        const invSx = totalSx !== 0 ? 1 / totalSx : 1;
-                        const invSy = totalSy !== 0 ? 1 / totalSy : 1;
-                        const texts = group.querySelectorAll('text');
-                        texts.forEach(t => {
-                            const tcx = parseFloat(t.getAttribute('data-cx'));
-                            const tcy = parseFloat(t.getAttribute('data-cy'));
-                            t.setAttribute('transform', `translate(${tcx}, ${tcy}) rotate(${-tf.rotate}) scale(${invSx}, ${invSy}) translate(${-tcx}, ${-tcy})`);
-                        });
+                    if (updated && activeMode) {
+                        applyAlignMode(activeMode); 
                     }
                 }
-                
-                const tf = bmsConfigs[activeBmsId].transform;
-                
-                autoAdjusting = true;
-                document.getElementById('adj-x').value = tf.translate_x;
-                document.getElementById('adj-y').value = tf.translate_y;
-                document.getElementById('adj-s').value = tf.scale_aspect;
-                document.getElementById('adj-sx').value = tf.scale_x;
-                document.getElementById('adj-sy').value = tf.scale_y;
-                document.getElementById('adj-r').value = tf.rotate;
-                autoAdjusting = false; 
-                
-                updateTransform();
-            }
-
-            function exportTableXLSX() {
-                if (typeof XLSX === 'undefined') {
-                    alert("SheetJS library failed to load.");
-                    return;
-                }
-                
-                // UPDATED HEADER HERE
-                let rows = [["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"]];
-                
-                const parts = buildingPrefix.split(/[-_]/);
-                const floorVal = parts.length > 0 ? parts[parts.length - 1] : "";
-                
-                const idParts = buildingPrefix.split('-');
-                const sitePrefix = idParts.length >= 2 ? idParts[0] + "-" + idParts[1] : buildingPrefix;
-                
-                for (let fsId of Object.keys(currentMapping).sort()) {
-                    let mappedZones = currentMapping[fsId];
-                    let details = typeof fsDetails !== 'undefined' && fsDetails[fsId] ? fsDetails[fsId] : {space_class: "N/A", area: "N/A"};
-                    
-                    let shortFsId = fsId;
-                    if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
-                        shortFsId = fsId.substring(buildingPrefix.length + 1);
-                    }
-                    
-                    let spaceId = shortFsId;
-                    if (!spaceId.startsWith(sitePrefix)) {
-                        spaceId = buildingPrefix + "-" + shortFsId;
-                    }
-                    
-                    if (mappedZones.length === 1 && mappedZones[0].id === "Not Served") {
-                        rows.push([spaceId, "Not Served", "N/A", floorVal, "100%", "N/A", details.space_class, details.area]);
-                    } else {
-                        mappedZones.forEach(item => {
-                            if (item.id && item.id !== "Not Served") {
-                                rows.push([spaceId, item.id, item.data_name || "N/A", floorVal, item.space_pct, item.zone_pct, details.space_class, details.area]);
-                            }
-                        });
-                    }
-                }
-                
-                if (rows.length === 1) { alert("No valid mappings to export."); return; }
-                
-                const worksheet = XLSX.utils.aoa_to_sheet(rows);
-                const workbook = XLSX.utils.book_new();
-                XLSX.utils.book_append_sheet(workbook, worksheet, "PLX Export");
-                XLSX.writeFile(workbook, buildingPrefix + "_Mappings.xlsx");
-            }
-
-            function saveAlignment(silent = false) {
-                if (!activeMode) return;
-                
-                const tx = document.getElementById('adj-x').value;
-                const ty = document.getElementById('adj-y').value;
-                const s = document.getElementById('adj-s').value;
-                const sx = document.getElementById('adj-sx').value;
-                const sy = document.getElementById('adj-sy').value;
-                const r = document.getElementById('adj-r').value;
-
-                const alignmentData = {
-                    floor_name: activeMode,
-                    translate_x: parseFloat(tx) || 0,
-                    translate_y: parseFloat(ty) || 0,
-                    scale_aspect: parseFloat(s) || 1,
-                    scale_x: parseFloat(sx) || 1,
-                    scale_y: parseFloat(sy) || 1,
-                    rotate: parseFloat(r) || 0
-                };
-                
-                bmsConfigs[activeMode].transform = alignmentData;
-
-                let saved = getSavedAlignments();
-                saved[activeMode] = alignmentData;
-                setSavedAlignments(saved);
-                
-                setDirty(false); 
-                
-                window.parent.postMessage({ 
-                    type: 'SAVE_ALIGNMENTS', 
-                    alignments: saved 
-                }, '*');
-                
-                if (silent !== true) {
-                    const btn = document.getElementById('btn-save');
-                    const oldText = btn.textContent;
-                    btn.textContent = "✅ Saved!";
-                    setTimeout(() => { btn.textContent = oldText; }, 1500);
-                }
-            }
-
-            function downloadXLSX() {
-                if (typeof XLSX === 'undefined') { alert("SheetJS library failed to load."); return; }
-                
-                let finalData = {};
-                const savedManual = getSavedAlignments();
-                
-                if (typeof ALL_ALIGNMENTS !== 'undefined') {
-                    finalData = JSON.parse(JSON.stringify(ALL_ALIGNMENTS));
-                }
-                
-                for (const key in savedManual) {
-                    finalData[key] = savedManual[key];
-                }
-
-                const rows = Object.entries(finalData).map(([key, val]) => ({
-                    floor_name: key,
-                    translate_x: val.translate_x || 0,
-                    translate_y: val.translate_y || 0,
-                    scale_aspect: val.scale_aspect || 1,
-                    scale_x: val.scale_x || 1,
-                    scale_y: val.scale_y || 1,
-                    rotate: val.rotate || 0
-                }));
-
-                if (rows.length === 0) { alert("No saved alignments to download yet!"); return; }
-
-                const worksheet = XLSX.utils.json_to_sheet(rows, { 
-                    header: ["floor_name", "translate_x", "translate_y", "scale_aspect", "scale_x", "scale_y", "rotate"] 
-                });
-                
-                const workbook = XLSX.utils.book_new();
-                XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
-                XLSX.writeFile(workbook, "all_alignments.xlsx");
-
-                window.parent.postMessage({ type: 'DOWNLOAD_COMPLETE' }, '*');
-            }
-
-            let lastS = 1, lastSx = 1, lastSy = 1, lastR = 0;
-            let autoAdjusting = false;
-
-            function getTransformMetrics(bmsId, s, sx, sy, r, tx, ty) {
-                const config = bmsConfigs[bmsId];
-                const totalSx = s * sx;
-                const totalSy = s * sy;
-                
-                const rad = r * Math.PI / 180;
-                const cosR = Math.cos(rad);
-                const sinR = Math.sin(rad);
-
-                let rotMinX = Infinity, rotMaxX = -Infinity;
-                let rotMinY = Infinity, rotMaxY = -Infinity;
-
-                const pts = config.pts;
-                for (let i = 0; i < pts.length; i++) {
-                    let px = pts[i][0];
-                    let py = pts[i][1];
-                    let nx = config.cx + (px - config.cx) * cosR - (py - config.cy) * sinR;
-                    let ny = config.cy + (px - config.cx) * sinR + (py - config.cy) * cosR;
-                    if (nx < rotMinX) rotMinX = nx;
-                    if (nx > rotMaxX) rotMaxX = nx;
-                    if (ny < rotMinY) rotMinY = ny;
-                    if (ny > rotMaxY) rotMaxY = ny;
-                }
-
-                const anchorX = rotMinX; 
-                const anchorY = rotMaxY; 
-                
-                const scaledCx = anchorX + (config.cx - anchorX) * totalSx;
-                const scaledCy = anchorY + (config.cy - anchorY) * totalSy;
-
-                let anc_vis_x = anchorX + tx;
-                let anc_vis_y = anchorY - ty;
-
-                let c_vis_x = scaledCx + tx;
-                let c_vis_y = scaledCy - ty;
-
-                return { anc_vis_x, anc_vis_y, c_vis_x, c_vis_y, anchorX, anchorY };
-            }
-
-            function updateTransform(event) {
-                if (autoAdjusting) return;
-                
-                const bmsId = activeMode;
-                const config = bmsConfigs[bmsId];
-
-                const s = parseFloat(document.getElementById('adj-s').value) || 1;
-                const sx = parseFloat(document.getElementById('adj-sx').value) || 1;
-                const sy = parseFloat(document.getElementById('adj-sy').value) || 1;
-                const r = parseFloat(document.getElementById('adj-r').value) || 0;
-                let inputTx = parseFloat(document.getElementById('adj-x').value) || 0;
-                let inputTy = parseFloat(document.getElementById('adj-y').value) || 0;
-
-                let tx = inputTx;
-                let ty = inputTy;
-
-                if (event && event.target) {
-                    setDirty(true); 
-
-                    const elId = event.target.id;
-                    const oldMetrics = getTransformMetrics(bmsId, lastS, lastSx, lastSy, lastR, tx, ty);
-                    const newMetrics = getTransformMetrics(bmsId, s, sx, sy, r, tx, ty);
-
-                    let deltaTx = 0;
-                    let deltaTy = 0;
-
-                    if (elId === 'adj-s' || elId === 'adj-sx' || elId === 'adj-sy') {
-                        deltaTx = oldMetrics.anc_vis_x - newMetrics.anc_vis_x;
-                        deltaTy = -(oldMetrics.anc_vis_y - newMetrics.anc_vis_y);
-                    } else if (elId === 'adj-r') {
-                        deltaTx = oldMetrics.c_vis_x - newMetrics.c_vis_x;
-                        deltaTy = -(oldMetrics.c_vis_y - newMetrics.c_vis_y);
-                    }
-
-                    if (Math.abs(deltaTx) > 0.001 || Math.abs(deltaTy) > 0.001) {
-                        tx += deltaTx;
-                        ty += deltaTy;
-                        
-                        inputTx = tx;
-                        inputTy = ty;
-
-                        autoAdjusting = true;
-                        document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
-                        document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
-                        autoAdjusting = false;
-                    }
-                }
-
-                lastS = s;
-                lastSx = sx;
-                lastSy = sy;
-                lastR = r;
-
-                const totalSx = s * sx;
-                const totalSy = s * sy;
-                const metrics = getTransformMetrics(bmsId, s, sx, sy, r, tx, ty);
-
-                const tTranslate = `translate(${tx}, ${-ty})`;
-                const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
-                const tRotate = `rotate(${r}, ${config.cx}, ${config.cy})`;
-
-                const group = document.getElementById(`bms-layer-${bmsId}`);
-                group.setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
-                
-                const invSx = totalSx !== 0 ? 1 / totalSx : 1;
-                const invSy = totalSy !== 0 ? 1 / totalSy : 1;
-                const texts = group.querySelectorAll('text');
-                texts.forEach(t => {
-                    const tcx = parseFloat(t.getAttribute('data-cx'));
-                    const tcy = parseFloat(t.getAttribute('data-cy'));
-                    t.setAttribute('transform', `translate(${tcx}, ${tcy}) rotate(${-r}) scale(${invSx}, ${invSy}) translate(${-tcx}, ${-tcy})`);
-                });
-            }
-
-            function resetAlignment() {
-                if (!activeMode) return;
-                
-                const savedAlignments = getSavedAlignments();
-                let targetTf;
-                
-                if (savedAlignments && savedAlignments[activeMode]) {
-                    targetTf = savedAlignments[activeMode];
-                } else {
-                    targetTf = initialBmsConfigs[activeMode].transform;
-                }
-
-                autoAdjusting = true;
-                document.getElementById('adj-x').value = targetTf.translate_x;
-                document.getElementById('adj-y').value = targetTf.translate_y;
-                document.getElementById('adj-s').value = targetTf.scale_aspect;
-                document.getElementById('adj-sx').value = targetTf.scale_x;
-                document.getElementById('adj-sy').value = targetTf.scale_y;
-                document.getElementById('adj-r').value = targetTf.rotate;
-                autoAdjusting = false;
-                
-                lastS = targetTf.scale_aspect; 
-                lastSx = targetTf.scale_x; 
-                lastSy = targetTf.scale_y; 
-                lastR = targetTf.rotate;
-
-                bmsConfigs[activeMode].transform = JSON.parse(JSON.stringify(targetTf));
-                
-                setDirty(false); 
-                updateTransform();
-            }
-
-            ['adj-x', 'adj-y', 'adj-s', 'adj-sx', 'adj-sy', 'adj-r'].forEach(id => {
-                document.getElementById(id).addEventListener('input', updateTransform);
-            });
-            
-            function getShoelaceArea(ring) {
-                let area = 0;
-                for (let i = 0, n = ring.length; i < n - 1; i++) {
-                    area += ring[i][0] * ring[i+1][1] - ring[i+1][0] * ring[i][1];
-                }
-                return Math.abs(area / 2);
-            }
-
-            function getPolygonArea(poly) {
-                let totalArea = 0;
-                for (let j = 0; j < poly.length; j++) {
-                    let ringArea = getShoelaceArea(poly[j]);
-                    if (j === 0) totalArea += ringArea;
-                    else totalArea -= ringArea;
-                }
-                return totalArea;
-            }
-
-            function getMultipolygonArea(multipoly) {
-                let totalArea = 0;
-                for (let i = 0; i < multipoly.length; i++) {
-                    totalArea += getPolygonArea(multipoly[i]);
-                }
-                return totalArea;
-            }
-
-            function getBBox(ring) {
-                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-                for (let i = 0; i < ring.length; i++) {
-                    if (ring[i][0] < minX) minX = ring[i][0];
-                    if (ring[i][1] < minY) minY = ring[i][1];
-                    if (ring[i][0] > maxX) maxX = ring[i][0];
-                    if (ring[i][1] > maxY) maxY = ring[i][1];
-                }
-                return { minX, minY, maxX, maxY };
-            }
-
-            function bboxesIntersect(b1, b2) {
-                return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
-            }
-
-            function preparePolygon(pts) {
-                const ring = [...pts];
-                if (ring.length > 0) {
-                    const first = ring[0];
-                    const last = ring[ring.length - 1];
-                    if (Math.abs(first[0] - last[0]) > 1e-9 || Math.abs(first[1] - last[1]) > 1e-9) {
-                        ring.push([first[0], first[1]]);
-                    }
-                }
-                return [ring];
-            }
-
-            function parsePoints(pointsStr) {
-                return pointsStr.trim().split(/\s+/).map(p => {
-                    let coords = p.split(',');
-                    return [parseFloat(coords[0]), parseFloat(coords[1])];
-                });
-            }
-
-            function regenerateMappings() {
-                if (typeof polygonClipping === 'undefined') {
-                    alert("The polygon-clipping geometry library failed to load from CDN.");
-                    return;
-                }
-
-                const btn = document.getElementById('btn-regen');
-                const oldText = btn.textContent;
-                btn.textContent = "⏳ Calculating Overlaps...";
-                btn.disabled = true;
-
+            } else if (event.data && event.data.type === 'FORCE_SAVE') {
                 saveAlignment(true);
+            }
+        });
 
-                setTimeout(() => {
-                    try {
-                        const fsPolys = document.querySelectorAll('.fs-poly');
-                        const svgNode = document.getElementById('map-svg');
+        window.parent.postMessage({ type: 'REQUEST_ALIGNMENTS' }, '*');
+
+        function getSavedAlignments() {
+            try {
+                return JSON.parse(localStorage.getItem('saved_floor_alignments') || '{}');
+            } catch (e) {
+                return sessionAlignments;
+            }
+        }
+
+        function setSavedAlignments(data) {
+            try {
+                localStorage.setItem('saved_floor_alignments', JSON.stringify(data));
+            } catch (e) {
+                sessionAlignments = data;
+            }
+        }
+        // ------------------------------------------------
+
+        // Safely declare variables to accept Python payloads
+        const fsCx = 693.01075;
+        const fsCy = 752.5282;
+        const allFsPts = [[722.2299, 352.6539], [722.2299, 416.6539], [722.2924, 416.6539], [722.2924, 419.0289], [640.1779, 419.0289], [514.1779, 419.0289], [514.1779, 486.7942999999999], [461.1093, 486.7942999999999], [461.1093, 287.55639999999994], [461.1093, 278.55639999999994], [503.4032, 278.55639999999994], [503.4032, 274.68139999999994], [649.1532, 274.68139999999994], [649.1532, 278.55639999999994], [724.6674, 278.55639999999994], [724.6674, 352.6539], [722.2299, 352.6539], [931.5, 278.55639999999994], [931.5, 327.18139999999994], [858.25, 327.18139999999994], [858.25, 278.18139999999994], [882.8242, 278.18139999999994], [882.8242, 278.55639999999994], [931.5, 278.55639999999994], [640.1779, 486.5442999999999], [640.1779, 419.0289], [722.2924, 419.0289], [722.2924, 486.5442999999999], [640.1779, 486.5442999999999], [697.1674, 592.1452999999999], [697.1674, 655.1452999999999], [719.7299, 655.1452999999999], [719.7299, 762.8952999999999], [719.7273, 765.6452999999999], [586.6674, 765.6452999999999], [586.6674, 551.4009], [719.8549, 551.4009], [719.8549, 592.1452999999999], [697.1674, 592.1452999999999], [586.6674, 551.4009], [586.6674, 765.6452999999999], [463.1093, 765.6452999999999], [463.1093, 551.4009], [586.6674, 551.4009], [640.1779, 486.5442999999999], [514.1779, 486.5442999999999], [514.1779, 419.0289], [640.1779, 419.0289], [640.1779, 486.5442999999999], [1379.959, 904.1510999999999], [1379.959, 1032.6511], [1383.584, 1032.6511], [1383.584, 1033.9939], [1385.8965, 1033.9939], [1385.8965, 1070.0376999999999], [1380.1192, 1070.0376999999999], [1379.959, 1285.7235], [1380.1192, 1285.7235], [1380.1192, 1299.4735], [1379.959, 1299.4735], [1379.959, 1310.9939], [1386.334, 1310.9939], [1386.334, 1346.8064], [1379.959, 1346.8064], [1379.959, 1499.1814], [1272.75, 1499.1814], [1272.75, 1503.8401], [1235.75, 1503.8401], [1235.75, 1499.1814], [1218.5424, 1499.1814], [1218.5424, 1502.4314], [1215.2924, 1502.4314], [1215.2924, 1499.1814], [1207.25, 1499.1814], [1207.25, 1502.4314], [1166.5, 1502.4314], [1166.5, 1499.1814], [1163.8252, 1499.1814], [1163.8252, 1499.0553], [1149.8252, 1499.0553], [1149.8252, 1499.1814], [1150.115, 1499.1814], [1150.115, 1501.9314], [1123.1785, 1501.994], [1123.1785, 1498.994], [955.1785, 1498.994], [955.1785, 1501.994], [931.6785, 1501.994], [931.6785, 1499.0553], [847.4403, 1498.9314], [847.4403, 1505.0], [771.4403, 1505.0], [771.4403, 1501.9314], [772.7715, 1501.9314], [772.7715, 1383.8583999999998], [791.7299, 1383.8583999999998], [791.7299, 887.3815999999999], [791.7299, 655.1452999999999], [791.7299, 486.5442999999999], [791.7299, 352.6539], [724.6674, 352.6539], [724.6674, 278.55639999999994], [737.2995, 278.55639999999994], [737.2995, 278.18139999999994], [858.25, 278.18139999999994], [858.25, 327.18139999999994], [931.5, 327.18139999999994], [931.5, 278.55639999999994], [931.5, 271.80639999999994], [926.2178, 271.80639999999994], [926.2178, 218.55549999999994], [934.25, 218.55549999999994], [934.25, 147.27649999999994], [931.5, 147.27649999999994], [931.5, 102.99389999999994], [934.5, 102.99389999999994], [934.5, 38.30639999999994], [928.25, 38.30639999999994], [928.25, 1.4763000000000375], [930.75, 1.4763000000000375], [930.75, 2.2243999999998323], [939.6563, 2.2243999999998323], [939.6563, 5.224399999999832], [1107.6563, 5.224399999999832], [1107.6563, 2.2243999999998323], [1114.3125, 2.2243999999998323], [1114.3125, 0.05639999999993961], [1150.75, 0.05639999999993961], [1150.75, 0.3063999999999396], [1200.8125, 0.3063999999999396], [1200.8125, 5.93139999999994], [1201.2244, 5.93139999999994], [1347.2244, 5.93139999999994], [1347.2244, 0.4313999999999396], [1386.209, 0.4313999999999396], [1386.209, 39.266799999999876], [1380.3965, 39.266799999999876], [1380.3965, 169.24389999999994], [1383.959, 169.24389999999994], [1383.959, 170.15110000000004], [1385.709, 170.15110000000004], [1385.709, 205.97810000000004], [1383.1524, 205.97810000000004], [1383.1524, 219.97810000000004], [1385.959, 219.97810000000004], [1385.959, 256.15110000000004], [1379.709, 256.15110000000004], [1379.709, 378.99389999999994], [1383.459, 378.99389999999994], [1383.459, 383.21360000000004], [1385.959, 383.21360000000004], [1385.959, 422.03769999999986], [1379.6192, 422.03769999999986], [1379.6192, 436.03769999999986], [1385.959, 436.03769999999986], [1385.959, 473.15110000000004], [1379.959, 473.15110000000004], [1379.959, 600.9938999999999], [1383.709, 601.9010999999999], [1385.834, 601.9010999999999], [1385.834, 637.9752], [1379.6192, 637.9752], [1379.6192, 651.9752], [1385.959, 651.9752], [1385.959, 687.9010999999999], [1383.584, 687.9010999999999], [1383.584, 687.9938999999999], [1379.959, 687.9938999999999], [1379.959, 816.9938999999999], [1383.584, 817.6510999999999], [1386.1465, 817.6510999999999], [1386.1465, 854.1627], [1380.1192, 854.1627], [1380.1192, 868.1627], [1386.1465, 868.1627], [1386.1465, 904.1510999999999], [1379.959, 904.1510999999999], [719.7273, 765.6452999999999], [719.6674, 827.3952999999999], [586.6674, 827.3952999999999], [586.6674, 765.6452999999999], [719.7273, 765.6452999999999], [463.1093, 967.8688999999999], [720.4799, 967.8688999999999], [720.4799, 1037.3689], [463.1093, 1037.3689], [463.1093, 967.8688999999999], [719.1674, 1037.3689], [719.1674, 1109.3689], [661.8593, 1109.3689], [661.8593, 1037.3689], [719.1674, 1037.3689], [661.8593, 1037.3689], [661.8593, 1109.3689], [660.1093, 1109.3689], [660.1093, 1165.5369], [459.3593, 1165.5369], [459.3593, 1037.3689], [661.8593, 1037.3689], [772.7715, 1383.8583999999998], [772.7715, 1501.9314], [691.5509, 1501.9314], [691.5509, 1383.8583999999998], [693.9884, 1383.8583999999998], [721.9174, 1383.8583999999998], [772.7715, 1383.8583999999998], [691.5509, 1386.3583999999998], [691.5509, 1501.9314], [468.4068, 1501.9314], [468.4068, 1497.1814], [461.4173, 1497.1814], [461.4173, 1386.3583999999998], [691.5509, 1386.3583999999998], [466.8593, 827.3952999999999], [720.4799, 827.3952999999999], [720.4799, 967.8688999999999], [463.1093, 967.8688999999999], [463.1093, 887.3815999999999], [466.8593, 887.3815999999999], [466.8593, 827.3952999999999], [459.3593, 1037.3689], [459.3593, 1165.5369], [463.1093, 1165.5369], [463.1093, 1316.4926], [459.3593, 1316.4926], [459.3593, 1386.3583999999998], [461.4173, 1386.3583999999998], [461.4173, 1497.1814], [430.4928, 1497.1814], [430.4928, 1494.1814], [262.4928, 1494.1814], [262.4928, 1497.1814], [254.4928, 1497.1814], [232.7513, 1497.1814], [232.7513, 1469.3689], [159.1263, 1469.3689], [159.1263, 1406.0186999999999], [7.0, 1406.0186999999999], [7.0, 1068.139], [-0.25, 1068.139], [-0.25, 1031.6521], [7.0, 1031.6521], [7.0, 901.2438999999999], [-0.25, 901.2438999999999], [-0.25, 865.7639999999999], [0.0, 865.7639999999999], [0.0, 859.1709], [156.334, 859.1709], [351.209, 859.1709], [382.5263, 859.1709], [382.5263, 889.8190999999999], [463.1093, 889.8190999999999], [463.1093, 1037.3689], [459.3593, 1037.3689], [719.1674, 1165.5369], [719.1674, 1316.4926], [463.1093, 1316.4926], [463.1093, 1165.5369], [660.1093, 1165.5369], [719.1674, 1165.5369], [232.7513, 1469.3689], [232.7513, 1497.1814], [228.0833, 1497.1814], [228.0833, 1501.9314], [156.7923, 1501.9314], [156.7923, 1469.3689], [232.7513, 1469.3689], [156.7923, 1469.3689], [156.7923, 1501.9314], [2.25, 1501.9314], [2.25, 1410.6867], [7.0, 1410.6867], [7.0, 1406.0186999999999], [159.1263, 1406.0186999999999], [159.1263, 1469.3689], [156.7923, 1469.3689], [399.4433, 688.1188999999999], [399.4433, 859.1709], [382.5263, 859.1709], [351.209, 859.1709], [351.209, 688.1188999999999], [387.4433, 688.1188999999999], [399.4433, 688.1188999999999], [586.6674, 765.6452999999999], [586.6674, 827.3952999999999], [466.8593, 827.3952999999999], [466.8593, 765.6452999999999], [586.6674, 765.6452999999999], [347.5963, 559.2535999999999], [347.5963, 622.2535999999999], [275.5963, 622.2535999999999], [275.5963, 559.2535999999999], [347.5963, 559.2535999999999], [347.5963, 496.2535999999999], [347.5963, 559.2535999999999], [275.5963, 559.2535999999999], [275.5963, 496.2535999999999], [347.5963, 496.2535999999999], [347.5963, 433.2536], [347.5963, 496.2535999999999], [275.5963, 496.2535999999999], [275.5963, 433.2536], [347.5963, 433.2536], [275.5963, 433.2536], [275.5963, 496.2535999999999], [203.5963, 496.2535999999999], [203.5963, 433.2536], [275.5963, 433.2536], [275.5963, 496.2535999999999], [275.5963, 559.2535999999999], [203.5963, 559.2535999999999], [203.5963, 496.2535999999999], [275.5963, 496.2535999999999], [275.5963, 559.2535999999999], [275.5963, 622.2535999999999], [203.5963, 622.2535999999999], [203.5963, 559.2535999999999], [275.5963, 559.2535999999999], [351.209, 688.1188999999999], [351.209, 859.1709], [156.334, 859.1709], [156.334, 688.1188999999999], [351.209, 688.1188999999999], [347.5963, 327.4891], [347.5963, 390.4891], [275.5963, 390.4891], [275.5963, 327.4891], [347.5963, 327.4891], [347.5963, 264.4891], [347.5963, 327.4891], [275.5963, 327.4891], [275.5963, 264.4891], [347.5963, 264.4891], [203.5963, 264.4891], [275.5963, 264.4891], [275.5963, 327.4891], [203.5963, 327.4891], [203.5963, 264.4891], [203.5963, 327.4891], [275.5963, 327.4891], [275.5963, 390.4891], [203.5963, 390.4891], [203.5963, 327.4891], [156.334, 688.1188999999999], [156.334, 859.1709], [0.0, 859.1709], [0.0, 816.0563999999999], [7.125, 816.0563999999999], [7.125, 685.7330999999999], [112.3143, 685.7443999999999], [112.3143, 688.1188999999999], [156.334, 688.1188999999999], [184.3143, 327.4891], [184.3143, 390.4891], [112.3143, 390.4891], [112.3143, 327.4891], [184.3143, 327.4891], [184.3143, 264.4891], [184.3143, 327.4891], [112.3143, 327.4891], [112.3143, 264.4891], [184.3143, 264.4891], [40.3143, 264.4891], [112.3143, 264.4891], [112.3143, 327.4891], [40.3143, 327.4891], [40.3143, 264.4891], [40.3143, 327.4891], [112.3143, 327.4891], [112.3143, 390.4891], [40.3143, 390.4891], [40.3143, 327.4891], [184.3143, 559.2535999999999], [184.3143, 622.2535999999999], [112.3143, 622.2535999999999], [112.3143, 559.2535999999999], [184.3143, 559.2535999999999], [184.3143, 496.2535999999999], [184.3143, 559.2535999999999], [112.3143, 559.2535999999999], [112.3143, 496.2535999999999], [184.3143, 496.2535999999999], [184.3143, 433.2536], [184.3143, 496.2535999999999], [112.3143, 496.2535999999999], [112.3143, 433.2536], [184.3143, 433.2536], [112.3143, 433.2536], [112.3143, 496.2535999999999], [40.3143, 496.2535999999999], [40.3143, 433.2536], [112.3143, 433.2536], [112.3143, 496.2535999999999], [112.3143, 559.2535999999999], [40.3143, 559.2535999999999], [40.3143, 496.2535999999999], [112.3143, 496.2535999999999], [112.3143, 559.2535999999999], [112.3143, 622.2535999999999], [40.3143, 622.2535999999999], [40.3143, 559.2535999999999], [112.3143, 559.2535999999999], [463.1093, 551.4009], [463.1093, 765.6452999999999], [466.8593, 765.6452999999999], [466.8593, 827.3952999999999], [466.8593, 887.3815999999999], [463.1093, 887.3815999999999], [463.1093, 889.8190999999999], [382.5263, 889.8190999999999], [382.5263, 859.1709], [399.4433, 859.1709], [399.4433, 688.1188999999999], [387.4433, 688.1188999999999], [387.4433, 622.2535999999999], [387.4433, 287.55639999999994], [461.1093, 287.55639999999994], [461.1093, 484.4192999999999], [461.1093, 486.5442999999999], [461.1093, 551.4009], [463.1093, 551.4009], [722.2924, 486.5442999999999], [722.2924, 551.4009], [719.8549, 551.4009], [586.6674, 551.4009], [463.1093, 551.4009], [461.1093, 551.4009], [461.1093, 486.7942999999999], [514.1779, 486.7942999999999], [514.1779, 486.5442999999999], [640.1779, 486.5442999999999], [722.2924, 486.5442999999999], [791.7299, 486.5442999999999], [791.7299, 655.1452999999999], [791.7299, 887.3815999999999], [720.4799, 887.3815999999999], [720.4799, 827.3952999999999], [719.6674, 827.3952999999999], [719.7299, 762.8952999999999], [719.7299, 655.1452999999999], [697.1674, 655.1452999999999], [697.1674, 592.1452999999999], [719.8549, 592.1452999999999], [719.8549, 551.4009], [722.2924, 551.4009], [722.2924, 486.5442999999999], [722.2924, 416.6539], [722.2299, 416.6539], [722.2299, 352.6539], [791.7299, 352.6539], [791.7299, 486.5442999999999], [791.7299, 887.3815999999999], [791.7299, 1383.8583999999998], [770.334, 1383.8583999999998], [721.9174, 1383.8583999999998], [721.9174, 1316.4926], [719.1674, 1316.4926], [719.1674, 1165.5369], [721.9174, 1165.5369], [721.9174, 1109.3689], [719.1674, 1109.3689], [719.1674, 1037.3689], [720.4799, 1037.3689], [720.4799, 887.3815999999999], [791.7299, 887.3815999999999], [721.9174, 1165.5369], [660.1093, 1165.5369], [660.1093, 1109.3689], [721.9174, 1109.3689], [721.9174, 1165.5369], [721.9174, 1316.4926], [721.9174, 1383.8583999999998], [691.5509, 1383.8583999999998], [691.5509, 1386.3583999999998], [459.3593, 1386.3583999999998], [459.3593, 1317.6596], [459.3593, 1316.4926], [721.9174, 1316.4926], [387.4433, 622.2535999999999], [387.4433, 688.1188999999999], [351.209, 688.1188999999999], [156.334, 688.1188999999999], [112.3143, 688.1188999999999], [112.3143, 622.2535999999999], [387.4433, 622.2535999999999], [112.3013, 390.4891], [112.3143, 433.2536], [40.3143, 433.2536], [40.3143, 496.2535999999999], [40.3143, 559.2535999999999], [40.3143, 622.2535999999999], [112.3143, 622.2535999999999], [112.3075, 685.7443999999999], [7.125, 685.7330999999999], [7.125, 685.1655], [2.0, 685.1655], [2.0, 685.6813999999999], [-0.25, 685.6813999999999], [-0.25, 649.5139999999999], [-0.3125, 649.5139999999999], [-0.3125, 635.5139999999999], [-0.3125, 599.9313999999999], [7.0, 599.9313999999999], [7.0, 469.43139999999994], [-0.3125, 469.43139999999994], [-0.3125, 433.5139999999999], [-0.1875, 433.5139999999999], [-0.1875, 419.5139999999999], [-0.1875, 384.26099999999997], [2.25, 384.26099999999997], [2.25, 384.3153], [7.125, 384.3153], [7.125, 252.80639999999994], [0.0, 252.80639999999994], [0.0, 214.05639999999994], [38.75, 214.05639999999994], [38.75, 221.68139999999994], [112.25, 221.68139999999994], [112.263, 264.4891], [40.3143, 264.4891], [40.3143, 327.4891], [40.3143, 390.4891], [112.3013, 390.4891], [275.5963, 390.4891], [275.5963, 433.2536], [203.5963, 433.2536], [203.5963, 496.2535999999999], [203.5963, 559.2535999999999], [203.5963, 622.2535999999999], [184.3143, 622.2535999999999], [184.3143, 559.2535999999999], [184.3143, 496.2535999999999], [184.3143, 433.2536], [112.3143, 433.2536], [112.3013, 390.4891], [184.3143, 390.4891], [184.3143, 327.4891], [184.3143, 264.4891], [112.3143, 264.4891], [112.263, 264.4891], [112.25, 221.68139999999994], [185.75, 221.68139999999994], [185.75, 214.18139999999994], [221.9617, 214.18139999999994], [221.9617, 221.80639999999994], [235.9617, 221.80639999999994], [235.9617, 221.68139999999994], [275.5963, 221.68139999999994], [275.5963, 264.4891], [203.5963, 264.4891], [203.5963, 327.4891], [203.5963, 390.4891], [275.5963, 390.4891], [387.4433, 287.55639999999994], [387.4433, 622.2535999999999], [347.5963, 622.2535999999999], [347.5963, 559.2535999999999], [347.5963, 496.2535999999999], [347.5963, 433.2536], [275.5963, 433.2536], [275.5963, 390.4891], [347.5963, 390.4891], [347.5963, 327.4891], [347.5963, 264.4891], [275.5963, 264.4891], [275.5963, 221.68139999999994], [418.0, 221.68139999999994], [418.0, 214.18139999999994], [453.9024, 214.18139999999994], [453.9024, 217.47810000000004], [458.625, 217.47810000000004], [458.625, 271.80639999999994], [454.875, 271.80639999999994], [454.875, 275.18139999999994], [459.1458, 275.18139999999994], [459.1458, 278.55639999999994], [461.1093, 278.55639999999994], [461.1093, 287.55639999999994], [387.4433, 287.55639999999994]];
+        const buildingPrefix = "US-PAO-EM86-1";
+        
+        const bmsConfigs = {"US-PAO-EM86-First_Floor": {"transform": {"translate_x": -3.413, "translate_y": -816.022, "scale_aspect": 1.0, "scale_x": 2.23464, "scale_y": 2.22074, "rotate": 0.0}, "bounds": [6.587, 1380.8906000000002, 4.463979999999879, 1499.022], "cx": 317.5, "cy": 346.5, "pts": [[12.0, 107.0], [88.0, 183.0], [176.0, 183.0], [176.0, 130.0], [179.0, 127.0], [208.0, 127.0], [208.0, 107.0], [12.0, 107.0], [10.0, 109.0], [10.0, 311.0], [56.0, 311.0], [59.0, 313.0], [72.0, 313.0], [75.0, 311.0], [86.0, 311.0], [86.0, 185.0], [10.0, 109.0], [89.0, 186.0], [89.0, 311.0], [141.0, 311.0], [144.0, 313.0], [157.0, 313.0], [160.0, 311.0], [176.0, 311.0], [176.0, 186.0], [89.0, 186.0], [214.0, 134.0], [214.0, 146.0], [216.0, 149.0], [216.0, 221.0], [234.0, 221.0], [234.0, 194.0], [237.0, 191.0], [328.0, 191.0], [328.0, 159.0], [330.0, 156.0], [330.0, 134.0], [214.0, 134.0], [318.0, 274.0], [318.0, 298.0], [332.0, 298.0], [335.0, 301.0], [335.0, 369.0], [333.0, 372.0], [333.0, 385.0], [335.0, 388.0], [335.0, 472.0], [333.0, 475.0], [333.0, 488.0], [335.0, 491.0], [335.0, 511.0], [333.0, 514.0], [333.0, 527.0], [335.0, 530.0], [335.0, 628.0], [347.0, 628.0], [350.0, 626.0], [354.0, 626.0], [357.0, 629.0], [357.0, 683.0], [625.0, 683.0], [625.0, 10.0], [428.0, 10.0], [428.0, 131.0], [425.0, 134.0], [333.0, 134.0], [333.0, 156.0], [335.0, 159.0], [335.0, 225.0], [333.0, 228.0], [333.0, 241.0], [335.0, 244.0], [335.0, 271.0], [332.0, 274.0], [318.0, 274.0], [10.0, 397.0], [10.0, 638.0], [77.0, 638.0], [80.0, 641.0], [78.0, 645.0], [78.0, 658.0], [80.0, 661.0], [80.0, 683.0], [106.0, 683.0], [106.0, 674.0], [96.0, 674.0], [93.0, 672.0], [93.0, 669.0], [96.0, 667.0], [110.0, 667.0], [113.0, 670.0], [113.0, 683.0], [211.0, 683.0], [211.0, 621.0], [213.0, 618.0], [216.0, 618.0], [218.0, 621.0], [218.0, 628.0], [231.0, 628.0], [234.0, 626.0], [328.0, 626.0], [328.0, 604.0], [307.0, 604.0], [304.0, 602.0], [291.0, 602.0], [288.0, 604.0], [213.0, 604.0], [211.0, 601.0], [211.0, 583.0], [213.0, 580.0], [213.0, 557.0], [211.0, 554.0], [211.0, 437.0], [204.0, 437.0], [201.0, 435.0], [188.0, 435.0], [185.0, 437.0], [178.0, 437.0], [175.0, 434.0], [175.0, 397.0], [10.0, 397.0], [10.0, 645.0], [10.0, 683.0], [73.0, 683.0], [73.0, 661.0], [75.0, 658.0], [75.0, 645.0], [10.0, 645.0], [216.0, 557.0], [216.0, 580.0], [218.0, 583.0], [218.0, 597.0], [288.0, 597.0], [291.0, 599.0], [304.0, 599.0], [307.0, 597.0], [328.0, 597.0], [328.0, 534.0], [218.0, 534.0], [218.0, 554.0], [216.0, 557.0], [216.0, 390.0], [216.0, 403.0], [328.0, 403.0], [328.0, 388.0], [330.0, 385.0], [330.0, 372.0], [328.0, 369.0], [328.0, 353.0], [218.0, 353.0], [218.0, 387.0], [216.0, 390.0], [218.0, 258.0], [218.0, 346.0], [267.0, 346.0], [267.0, 291.0], [254.0, 291.0], [251.0, 288.0], [254.0, 284.0], [267.0, 284.0], [267.0, 258.0], [243.0, 258.0], [240.0, 256.0], [227.0, 256.0], [224.0, 258.0], [218.0, 258.0], [10.0, 318.0], [10.0, 390.0], [72.0, 390.0], [72.0, 316.0], [59.0, 316.0], [56.0, 318.0], [10.0, 318.0], [79.0, 318.0], [79.0, 390.0], [157.0, 390.0], [157.0, 316.0], [144.0, 316.0], [141.0, 318.0], [79.0, 318.0], [216.0, 410.0], [216.0, 423.0], [218.0, 426.0], [218.0, 458.0], [328.0, 458.0], [328.0, 410.0], [216.0, 410.0], [218.0, 465.0], [218.0, 527.0], [330.0, 527.0], [330.0, 514.0], [328.0, 511.0], [328.0, 495.0], [284.0, 495.0], [284.0, 511.0], [282.0, 514.0], [279.0, 514.0], [277.0, 511.0], [277.0, 465.0], [218.0, 465.0]]}};
+        const OVERLAP_OVERRIDES = {"default": 0.5, "desk": 0.4};
+        const fsDetails = {"US-PAO-EM86-1-1A0": {"space_class": "Lobby", "area": 285}, "US-PAO-EM86-1-1A1": {"space_class": "Mechanical", "area": 25}, "US-PAO-EM86-1-1AJ01": {"space_class": "Janitorial", "area": 38}, "US-PAO-EM86-1-1AR01": {"space_class": "Restroom Building - Female", "area": 188}, "US-PAO-EM86-1-1AR02": {"space_class": "Restroom Building - Male", "area": 184}, "US-PAO-EM86-1-1AR03": {"space_class": "Shower Room Building - Gender Neutral", "area": 59}, "US-PAO-EM86-1-1B0": {"space_class": "Bench Lab", "area": 5890}, "US-PAO-EM86-1-1B1": {"space_class": "Phone Room", "area": 57}, "US-PAO-EM86-1-1B2": {"space_class": "MK", "area": 124}, "US-PAO-EM86-1-1B3": {"space_class": "Storage", "area": 29}, "US-PAO-EM86-1-1B4": {"space_class": "MDF", "area": 180}, "US-PAO-EM86-1-1B5": {"space_class": "Primary Circulation", "area": 67}, "US-PAO-EM86-1-1B6": {"space_class": "Storage", "area": 184}, "US-PAO-EM86-1-1B7": {"space_class": "Lounge", "area": 250}, "US-PAO-EM86-1-1C0": {"space_class": "Bench Lab", "area": 1887}, "US-PAO-EM86-1-1C1": {"space_class": "Bench Lab", "area": 268}, "US-PAO-EM86-1-1C2": {"space_class": "Maintenance", "area": 17}, "US-PAO-EM86-1-1C3": {"space_class": "Electrical", "area": 104}, "US-PAO-EM86-1-1C4": {"space_class": "Storage", "area": 57}, "US-PAO-EM86-1-1C5": {"space_class": "Phone Room", "area": 51}, "US-PAO-EM86-1-1D0A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0E": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D0F": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1": {"space_class": "Meeting Room - Small", "area": 231}, "US-PAO-EM86-1-1D1A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D1D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2": {"space_class": "Meeting Room - Small", "area": 181}, "US-PAO-EM86-1-1D2A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D2D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3A": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3B": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3C": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3D": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3E": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-1D3F": {"space_class": "Desk", "area": 32}, "US-PAO-EM86-1-C100": {"space_class": "Primary Circulation", "area": 303}, "US-PAO-EM86-1-C101": {"space_class": "Primary Circulation", "area": 118}, "US-PAO-EM86-1-C102": {"space_class": "Primary Circulation", "area": 273}, "US-PAO-EM86-1-C103": {"space_class": "Primary Circulation", "area": 246}, "US-PAO-EM86-1-C104": {"space_class": "Primary Circulation", "area": 24}, "US-PAO-EM86-1-C105": {"space_class": "Primary Circulation", "area": 127}, "US-PAO-EM86-1-C106": {"space_class": "Primary Circulation", "area": 126}, "US-PAO-EM86-1-C107": {"space_class": "Team Circulation", "area": 194}, "US-PAO-EM86-1-C108": {"space_class": "Team Circulation", "area": 141}, "US-PAO-EM86-1-C109": {"space_class": "Team Circulation", "area": 188}};
+        
+        const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
+        let currentMapping = {"US-PAO-EM86-1-1A0": [{"id": "us-pao-em86_vav_rh_1-1-4", "data_name": "VAV RH 1-1-4", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1A1": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "0%"}], "US-PAO-EM86-1-1AJ01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1AR01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1AR02": [{"id": "us-pao-em86_ef-5", "data_name": "EF-5", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1AR03": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B0": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "93%"}], "US-PAO-EM86-1-1B1": [{"id": "us-pao-em86_vav_co_1-1-9", "data_name": "VAV CO 1-1-9", "space_pct": "100%", "zone_pct": "29%"}], "US-PAO-EM86-1-1B2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B4": [{"id": "us-pao-em86_vav_fc-1-1_idf", "data_name": "VAV CO 1-1-10 &amp; FC 1-1 IDF", "space_pct": "100%", "zone_pct": "72%"}], "US-PAO-EM86-1-1B5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1B7": [{"id": "us-pao-em86_vav_co_1-1-7", "data_name": "VAV CO 1-1-7", "space_pct": "100%", "zone_pct": "71%"}], "US-PAO-EM86-1-1C0": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "94%"}], "US-PAO-EM86-1-1C1": [{"id": "us-pao-em86_vav_co_1-1-8", "data_name": "VAV CO 1-1-8", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1C2": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "1%"}], "US-PAO-EM86-1-1C3": [{"id": "us-pao-em86_tf-1-1", "data_name": "TF-1-1 Electrical Rm 105", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1C4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-1C5": [{"id": "us-pao-em86_vav_co_1-1-9", "data_name": "VAV CO 1-1-9", "space_pct": "100%", "zone_pct": "26%"}], "US-PAO-EM86-1-1D0A": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0B": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0C": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0D": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0E": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D0F": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "8%"}], "US-PAO-EM86-1-1D1": [{"id": "us-pao-em86_vav_co_1-1-6", "data_name": "VAV CO 1-1-6", "space_pct": "100%", "zone_pct": "100%"}], "US-PAO-EM86-1-1D1A": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1B": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1C": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D1D": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D2": [{"id": "us-pao-em86_vav_rh_1-1-1", "data_name": "VAV RH 1-1-1", "space_pct": "100%", "zone_pct": "99%"}], "US-PAO-EM86-1-1D2A": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "41%", "zone_pct": "3%"}, {"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "46%", "zone_pct": "4%"}], "US-PAO-EM86-1-1D2B": [{"id": "us-pao-em86_vav_rh_1-1-3", "data_name": "VAV RH 1-1-3", "space_pct": "100%", "zone_pct": "9%"}], "US-PAO-EM86-1-1D2C": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "4%"}], "US-PAO-EM86-1-1D2D": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3A": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3B": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3C": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3D": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3E": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-1D3F": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "7%"}], "US-PAO-EM86-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C101": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C102": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "4%"}], "US-PAO-EM86-1-C103": [{"id": "us-pao-em86_ac-3_interface", "data_name": "AC-3 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "3%"}], "US-PAO-EM86-1-C104": [{"id": "us-pao-em86_vav_fc-1-1_idf", "data_name": "VAV CO 1-1-10 &amp; FC 1-1 IDF", "space_pct": "100%", "zone_pct": "10%"}], "US-PAO-EM86-1-C105": [{"id": "us-pao-em86_ac-2_interface", "data_name": "AC-2 Interface / US-PAO-EM86", "space_pct": "100%", "zone_pct": "5%"}], "US-PAO-EM86-1-C106": [{"id": "us-pao-em86_vav_co_1-1-5", "data_name": "VAV CO 1-1-5", "space_pct": "100%", "zone_pct": "18%"}], "US-PAO-EM86-1-C107": [{"id": "us-pao-em86_vav_rh_1-1-2", "data_name": "VAV RH 1-1-2", "space_pct": "100%", "zone_pct": "34%"}], "US-PAO-EM86-1-C108": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}], "US-PAO-EM86-1-C109": [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}]};
+        
+        let activeMode = "";
+
+        function initUI() {
+            const select = document.getElementById('mode-select');
+            select.innerHTML = '';
+            const bmsKeys = Object.keys(bmsConfigs);
+            
+            for (const bmsId of bmsKeys) {
+                select.innerHTML += `<option value="${bmsId}">Align: ${bmsId}</option>`;
+            }
+            
+            if (bmsKeys.length === 1) {
+                select.style.display = 'none';
+            }
+            
+            activeMode = bmsKeys[0];
+            select.value = activeMode;
+            applyAlignMode(activeMode);
+        }
+
+        function getTransformMatrix(tx, ty, sx, sy, r, cx, cy, anchorX, anchorY) {
+            const svg = document.getElementById('map-svg');
+            let m = svg.createSVGMatrix();
+            m = m.translate(tx, -ty);
+            m = m.translate(anchorX, anchorY);
+            m = m.scaleNonUniform(sx, sy);
+            m = m.translate(-anchorX, -anchorY);
+            m = m.translate(cx, cy);
+            m = m.rotate(r);
+            m = m.translate(-cx, -cy);
+            return m;
+        }
+
+        function switchMode() {
+            if (activeMode) {
+                saveAlignment(true);
+            }
+            
+            activeMode = document.getElementById('mode-select').value;
+            closePopup();
+            applyAlignMode(activeMode);
+        }
+
+        function applyAlignMode(activeBmsId) {
+            for (const [bmsId, config] of Object.entries(bmsConfigs)) {
+                const group = document.getElementById(`bms-layer-${bmsId}`);
+                group.style.display = 'inline';
+                
+                if (bmsId !== activeBmsId) {
+                    const tf = config.transform;
+                    const totalSx = tf.scale_aspect * tf.scale_x;
+                    const totalSy = tf.scale_aspect * tf.scale_y;
+                    const metrics = getTransformMetrics(bmsId, tf.scale_aspect, tf.scale_x, tf.scale_y, tf.rotate, tf.translate_x, tf.translate_y);
+                    
+                    const tTranslate = `translate(${tf.translate_x}, ${-tf.translate_y})`;
+                    const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
+                    const tRotate = `rotate(${tf.rotate}, ${config.cx}, ${config.cy})`;
+                    
+                    group.setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
+                    
+                    const invSx = totalSx !== 0 ? 1 / totalSx : 1;
+                    const invSy = totalSy !== 0 ? 1 / totalSy : 1;
+                    const texts = group.querySelectorAll('text');
+                    texts.forEach(t => {
+                        const tcx = parseFloat(t.getAttribute('data-cx'));
+                        const tcy = parseFloat(t.getAttribute('data-cy'));
+                        t.setAttribute('transform', `translate(${tcx}, ${tcy}) rotate(${-tf.rotate}) scale(${invSx}, ${invSy}) translate(${-tcx}, ${-tcy})`);
+                    });
+                }
+            }
+            
+            const tf = bmsConfigs[activeBmsId].transform;
+            
+            autoAdjusting = true;
+            document.getElementById('adj-x').value = tf.translate_x;
+            document.getElementById('adj-y').value = tf.translate_y;
+            document.getElementById('adj-s').value = tf.scale_aspect;
+            document.getElementById('adj-sx').value = tf.scale_x;
+            document.getElementById('adj-sy').value = tf.scale_y;
+            document.getElementById('adj-r').value = tf.rotate;
+            autoAdjusting = false; 
+            
+            updateTransform();
+        }
+
+        function exportTableXLSX() {
+            if (typeof XLSX === 'undefined') {
+                alert("SheetJS library failed to load.");
+                return;
+            }
+            
+            let rows = [["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"]];
+            
+            const parts = buildingPrefix.split(/[-_]/);
+            const floorVal = parts.length > 0 ? parts[parts.length - 1] : "";
+            
+            const idParts = buildingPrefix.split('-');
+            const sitePrefix = idParts.length >= 2 ? idParts[0] + "-" + idParts[1] : buildingPrefix;
+            
+            for (let fsId of Object.keys(currentMapping).sort()) {
+                let mappedZones = currentMapping[fsId];
+                let details = typeof fsDetails !== 'undefined' && fsDetails[fsId] ? fsDetails[fsId] : {space_class: "N/A", area: "N/A"};
+                
+                let shortFsId = fsId;
+                if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
+                    shortFsId = fsId.substring(buildingPrefix.length + 1);
+                }
+                
+                let spaceId = shortFsId;
+                if (!spaceId.startsWith(sitePrefix)) {
+                    spaceId = buildingPrefix + "-" + shortFsId;
+                }
+                
+                if (mappedZones.length === 1 && mappedZones[0].id === "Not Served") {
+                    rows.push([spaceId, "Not Served", "N/A", floorVal, "100%", "N/A", details.space_class, details.area]);
+                } else {
+                    mappedZones.forEach(item => {
+                        if (item.id && item.id !== "Not Served") {
+                            rows.push([spaceId, item.id, item.data_name || "N/A", floorVal, item.space_pct, item.zone_pct, details.space_class, details.area]);
+                        }
+                    });
+                }
+            }
+            
+            if (rows.length === 1) { alert("No valid mappings to export."); return; }
+            
+            const worksheet = XLSX.utils.aoa_to_sheet(rows);
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "PLX Export");
+            XLSX.writeFile(workbook, buildingPrefix + "_Mappings.xlsx");
+        }
+
+        function saveAlignment(silent = false) {
+            if (!activeMode) return;
+            
+            const tx = document.getElementById('adj-x').value;
+            const ty = document.getElementById('adj-y').value;
+            const s = document.getElementById('adj-s').value;
+            const sx = document.getElementById('adj-sx').value;
+            const sy = document.getElementById('adj-sy').value;
+            const r = document.getElementById('adj-r').value;
+
+            const alignmentData = {
+                floor_name: activeMode,
+                translate_x: parseFloat(tx) || 0,
+                translate_y: parseFloat(ty) || 0,
+                scale_aspect: parseFloat(s) || 1,
+                scale_x: parseFloat(sx) || 1,
+                scale_y: parseFloat(sy) || 1,
+                rotate: parseFloat(r) || 0
+            };
+            
+            bmsConfigs[activeMode].transform = alignmentData;
+
+            let saved = getSavedAlignments();
+            saved[activeMode] = alignmentData;
+            setSavedAlignments(saved);
+            
+            setDirty(false); 
+            
+            window.parent.postMessage({ 
+                type: 'SAVE_ALIGNMENTS', 
+                alignments: saved 
+            }, '*');
+            
+            if (silent !== true) {
+                const btn = document.getElementById('btn-save');
+                const oldText = btn.textContent;
+                btn.textContent = "✅ Saved!";
+                setTimeout(() => { btn.textContent = oldText; }, 1500);
+            }
+        }
+
+        function downloadXLSX() {
+            if (typeof XLSX === 'undefined') { alert("SheetJS library failed to load."); return; }
+            
+            let finalData = {};
+            const savedManual = getSavedAlignments();
+            
+            if (typeof ALL_ALIGNMENTS !== 'undefined') {
+                finalData = JSON.parse(JSON.stringify(ALL_ALIGNMENTS));
+            }
+            
+            for (const key in savedManual) {
+                finalData[key] = savedManual[key];
+            }
+
+            const rows = Object.entries(finalData).map(([key, val]) => ({
+                floor_name: key,
+                translate_x: val.translate_x || 0,
+                translate_y: val.translate_y || 0,
+                scale_aspect: val.scale_aspect || 1,
+                scale_x: val.scale_x || 1,
+                scale_y: val.scale_y || 1,
+                rotate: val.rotate || 0
+            }));
+
+            if (rows.length === 0) { alert("No saved alignments to download yet!"); return; }
+
+            const worksheet = XLSX.utils.json_to_sheet(rows, { 
+                header: ["floor_name", "translate_x", "translate_y", "scale_aspect", "scale_x", "scale_y", "rotate"] 
+            });
+            
+            const workbook = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(workbook, worksheet, "Alignments");
+            XLSX.writeFile(workbook, "all_alignments.xlsx");
+
+            window.parent.postMessage({ type: 'DOWNLOAD_COMPLETE' }, '*');
+        }
+
+        let lastS = 1, lastSx = 1, lastSy = 1, lastR = 0;
+        let autoAdjusting = false;
+
+        function getTransformMetrics(bmsId, s, sx, sy, r, tx, ty) {
+            const config = bmsConfigs[bmsId];
+            const totalSx = s * sx;
+            const totalSy = s * sy;
+            
+            const rad = r * Math.PI / 180;
+            const cosR = Math.cos(rad);
+            const sinR = Math.sin(rad);
+
+            let rotMinX = Infinity, rotMaxX = -Infinity;
+            let rotMinY = Infinity, rotMaxY = -Infinity;
+
+            const pts = config.pts;
+            for (let i = 0; i < pts.length; i++) {
+                let px = pts[i][0];
+                let py = pts[i][1];
+                let nx = config.cx + (px - config.cx) * cosR - (py - config.cy) * sinR;
+                let ny = config.cy + (px - config.cx) * sinR + (py - config.cy) * cosR;
+                if (nx < rotMinX) rotMinX = nx;
+                if (nx > rotMaxX) rotMaxX = nx;
+                if (ny < rotMinY) rotMinY = ny;
+                if (ny > rotMaxY) rotMaxY = ny;
+            }
+
+            const anchorX = rotMinX; 
+            const anchorY = rotMaxY; 
+            
+            const scaledCx = anchorX + (config.cx - anchorX) * totalSx;
+            const scaledCy = anchorY + (config.cy - anchorY) * totalSy;
+
+            let anc_vis_x = anchorX + tx;
+            let anc_vis_y = anchorY - ty;
+
+            let c_vis_x = scaledCx + tx;
+            let c_vis_y = scaledCy - ty;
+
+            return { anc_vis_x, anc_vis_y, c_vis_x, c_vis_y, anchorX, anchorY };
+        }
+
+        function updateTransform(event) {
+            if (autoAdjusting) return;
+            
+            const bmsId = activeMode;
+            const config = bmsConfigs[bmsId];
+
+            const s = parseFloat(document.getElementById('adj-s').value) || 1;
+            const sx = parseFloat(document.getElementById('adj-sx').value) || 1;
+            const sy = parseFloat(document.getElementById('adj-sy').value) || 1;
+            const r = parseFloat(document.getElementById('adj-r').value) || 0;
+            let inputTx = parseFloat(document.getElementById('adj-x').value) || 0;
+            let inputTy = parseFloat(document.getElementById('adj-y').value) || 0;
+
+            let tx = inputTx;
+            let ty = inputTy;
+
+            if (event && event.target) {
+                setDirty(true); 
+
+                const elId = event.target.id;
+                const oldMetrics = getTransformMetrics(bmsId, lastS, lastSx, lastSy, lastR, tx, ty);
+                const newMetrics = getTransformMetrics(bmsId, s, sx, sy, r, tx, ty);
+
+                let deltaTx = 0;
+                let deltaTy = 0;
+
+                if (elId === 'adj-s' || elId === 'adj-sx' || elId === 'adj-sy') {
+                    deltaTx = oldMetrics.anc_vis_x - newMetrics.anc_vis_x;
+                    deltaTy = -(oldMetrics.anc_vis_y - newMetrics.anc_vis_y);
+                } else if (elId === 'adj-r') {
+                    deltaTx = oldMetrics.c_vis_x - newMetrics.c_vis_x;
+                    deltaTy = -(oldMetrics.c_vis_y - newMetrics.c_vis_y);
+                }
+
+                if (Math.abs(deltaTx) > 0.001 || Math.abs(deltaTy) > 0.001) {
+                    tx += deltaTx;
+                    ty += deltaTy;
+                    
+                    inputTx = tx;
+                    inputTy = ty;
+
+                    autoAdjusting = true;
+                    document.getElementById('adj-x').value = parseFloat(inputTx.toFixed(3));
+                    document.getElementById('adj-y').value = parseFloat(inputTy.toFixed(3));
+                    autoAdjusting = false;
+                }
+            }
+
+            lastS = s;
+            lastSx = sx;
+            lastSy = sy;
+            lastR = r;
+
+            const totalSx = s * sx;
+            const totalSy = s * sy;
+            const metrics = getTransformMetrics(bmsId, s, sx, sy, r, tx, ty);
+
+            const tTranslate = `translate(${tx}, ${-ty})`;
+            const tScale = `translate(${metrics.anchorX}, ${metrics.anchorY}) scale(${totalSx}, ${totalSy}) translate(${-metrics.anchorX}, ${-metrics.anchorY})`;
+            const tRotate = `rotate(${r}, ${config.cx}, ${config.cy})`;
+
+            const group = document.getElementById(`bms-layer-${bmsId}`);
+            group.setAttribute('transform', `${tTranslate} ${tScale} ${tRotate}`);
+            
+            const invSx = totalSx !== 0 ? 1 / totalSx : 1;
+            const invSy = totalSy !== 0 ? 1 / totalSy : 1;
+            const texts = group.querySelectorAll('text');
+            texts.forEach(t => {
+                const tcx = parseFloat(t.getAttribute('data-cx'));
+                const tcy = parseFloat(t.getAttribute('data-cy'));
+                t.setAttribute('transform', `translate(${tcx}, ${tcy}) rotate(${-r}) scale(${invSx}, ${invSy}) translate(${-tcx}, ${-tcy})`);
+            });
+        }
+
+        function resetAlignment() {
+            if (!activeMode) return;
+            
+            const savedAlignments = getSavedAlignments();
+            let targetTf;
+            
+            if (savedAlignments && savedAlignments[activeMode]) {
+                targetTf = savedAlignments[activeMode];
+            } else {
+                targetTf = initialBmsConfigs[activeMode].transform;
+            }
+
+            autoAdjusting = true;
+            document.getElementById('adj-x').value = targetTf.translate_x;
+            document.getElementById('adj-y').value = targetTf.translate_y;
+            document.getElementById('adj-s').value = targetTf.scale_aspect;
+            document.getElementById('adj-sx').value = targetTf.scale_x;
+            document.getElementById('adj-sy').value = targetTf.scale_y;
+            document.getElementById('adj-r').value = targetTf.rotate;
+            autoAdjusting = false;
+            
+            lastS = targetTf.scale_aspect; 
+            lastSx = targetTf.scale_x; 
+            lastSy = targetTf.scale_y; 
+            lastR = targetTf.rotate;
+
+            bmsConfigs[activeMode].transform = JSON.parse(JSON.stringify(targetTf));
+            
+            setDirty(false); 
+            updateTransform();
+        }
+
+        ['adj-x', 'adj-y', 'adj-s', 'adj-sx', 'adj-sy', 'adj-r'].forEach(id => {
+            document.getElementById(id).addEventListener('input', updateTransform);
+        });
+        
+        function getShoelaceArea(ring) {
+            let area = 0;
+            for (let i = 0, n = ring.length; i < n - 1; i++) {
+                area += ring[i][0] * ring[i+1][1] - ring[i+1][0] * ring[i][1];
+            }
+            return Math.abs(area / 2);
+        }
+
+        function getPolygonArea(poly) {
+            let totalArea = 0;
+            for (let j = 0; j < poly.length; j++) {
+                let ringArea = getShoelaceArea(poly[j]);
+                if (j === 0) totalArea += ringArea;
+                else totalArea -= ringArea;
+            }
+            return totalArea;
+        }
+
+        function getMultipolygonArea(multipoly) {
+            let totalArea = 0;
+            for (let i = 0; i < multipoly.length; i++) {
+                totalArea += getPolygonArea(multipoly[i]);
+            }
+            return totalArea;
+        }
+
+        function getBBox(ring) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (let i = 0; i < ring.length; i++) {
+                if (ring[i][0] < minX) minX = ring[i][0];
+                if (ring[i][1] < minY) minY = ring[i][1];
+                if (ring[i][0] > maxX) maxX = ring[i][0];
+                if (ring[i][1] > maxY) maxY = ring[i][1];
+            }
+            return { minX, minY, maxX, maxY };
+        }
+
+        function bboxesIntersect(b1, b2) {
+            return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
+        }
+
+        function preparePolygon(pts) {
+            const ring = [...pts];
+            if (ring.length > 0) {
+                const first = ring[0];
+                const last = ring[ring.length - 1];
+                if (Math.abs(first[0] - last[0]) > 1e-9 || Math.abs(first[1] - last[1]) > 1e-9) {
+                    ring.push([first[0], first[1]]);
+                }
+            }
+            return [ring];
+        }
+
+        function parsePoints(pointsStr) {
+            return pointsStr.trim().split(/\s+/).map(p => {
+                let coords = p.split(',');
+                return [parseFloat(coords[0]), parseFloat(coords[1])];
+            });
+        }
+
+        function regenerateMappings() {
+            if (typeof polygonClipping === 'undefined') {
+                alert("The polygon-clipping geometry library failed to load from CDN.");
+                return;
+            }
+
+            const btn = document.getElementById('btn-regen');
+            const oldText = btn.textContent;
+            btn.textContent = "⏳ Calculating Overlaps...";
+            btn.disabled = true;
+
+            saveAlignment(true);
+
+            setTimeout(() => {
+                try {
+                    const fsPolys = document.querySelectorAll('.fs-poly');
+                    const svgNode = document.getElementById('map-svg');
+                    
+                    let fsCtm = svgNode.createSVGMatrix();
+                    const fsLayer = document.getElementById('fs-layer');
+                    if (fsLayer && fsLayer.transform.baseVal.numberOfItems > 0) {
+                        const consolidated = fsLayer.transform.baseVal.consolidate();
+                        if (consolidated) fsCtm = consolidated.matrix;
+                    }
+
+                    const allBmsIds = new Set();
+                    const bmsData = [];
+
+                    const bmsGroups = document.querySelectorAll('.bms-layer-group');
+                    bmsGroups.forEach(bmsGroup => {
+                        let bmsCtm = svgNode.createSVGMatrix();
+                        if (bmsGroup.transform.baseVal.numberOfItems > 0) {
+                            const consolidated = bmsGroup.transform.baseVal.consolidate();
+                            if (consolidated) bmsCtm = consolidated.matrix;
+                        }
                         
-                        let fsCtm = svgNode.createSVGMatrix();
-                        const fsLayer = document.getElementById('fs-layer');
-                        if (fsLayer && fsLayer.transform.baseVal.numberOfItems > 0) {
-                            const consolidated = fsLayer.transform.baseVal.consolidate();
-                            if (consolidated) fsCtm = consolidated.matrix;
-                        }
-
-                        const allBmsIds = new Set();
-                        const bmsData = [];
-
-                        const bmsGroups = document.querySelectorAll('.bms-layer-group');
-                        bmsGroups.forEach(bmsGroup => {
-                            let bmsCtm = svgNode.createSVGMatrix();
-                            if (bmsGroup.transform.baseVal.numberOfItems > 0) {
-                                const consolidated = bmsGroup.transform.baseVal.consolidate();
-                                if (consolidated) bmsCtm = consolidated.matrix;
-                            }
+                        const bmsPolys = bmsGroup.querySelectorAll('.bms-poly');
+                        bmsPolys.forEach(el => {
+                            let id = el.getAttribute('data-feature-id');
+                            allBmsIds.add(id);
                             
-                            const bmsPolys = bmsGroup.querySelectorAll('.bms-poly');
-                            bmsPolys.forEach(el => {
-                                let id = el.getAttribute('data-feature-id');
-                                allBmsIds.add(id);
-                                
-                                let originalPts = el.getAttribute('points');
-                                let coords = parsePoints(originalPts);
-                                
-                                let transformedPts = coords.map(pt => {
-                                    let svgPt = svgNode.createSVGPoint();
-                                    svgPt.x = pt[0];
-                                    svgPt.y = pt[1];
-                                    let tPt = svgPt.matrixTransform(bmsCtm);
-                                    return [tPt.x, tPt.y];
-                                });
-
-                                let poly = preparePolygon(transformedPts);
-                                bmsData.push({
-                                    id: id,
-                                    poly: poly,
-                                    area: getPolygonArea(poly),
-                                    bbox: getBBox(poly[0])
-                                });
-                            });
-                        });
-
-                        for (const fsId in currentMapping) {
-                            if (currentMapping[fsId][0].id !== "Not Served") {
-                                currentMapping[fsId] = currentMapping[fsId].filter(item => !allBmsIds.has(item.id));
-                            }
-                        }
-
-                        fsPolys.forEach(el => {
-                            let fsIdFull = el.getAttribute('data-feature-id');
                             let originalPts = el.getAttribute('points');
                             let coords = parsePoints(originalPts);
+                            
+                            let rawInfo = el.getAttribute('data-info');
+                            let dataName = "N/A";
+                            if (rawInfo) {
+                                try {
+                                    let infoObj = JSON.parse(rawInfo);
+                                    if (infoObj["Data Name"]) dataName = infoObj["Data Name"];
+                                } catch(e) {}
+                            }
                             
                             let transformedPts = coords.map(pt => {
                                 let svgPt = svgNode.createSVGPoint();
                                 svgPt.x = pt[0];
                                 svgPt.y = pt[1];
-                                let tPt = svgPt.matrixTransform(fsCtm);
+                                let tPt = svgPt.matrixTransform(bmsCtm);
                                 return [tPt.x, tPt.y];
                             });
 
                             let poly = preparePolygon(transformedPts);
-                            let fsArea = getPolygonArea(poly);
-                            if (fsArea < 0.1) return;
+                            bmsData.push({
+                                id: id,
+                                data_name: dataName,
+                                poly: poly,
+                                area: getPolygonArea(poly),
+                                bbox: getBBox(poly[0])
+                            });
+                        });
+                    });
+
+                    for (const fsId in currentMapping) {
+                        if (currentMapping[fsId][0].id !== "Not Served") {
+                            currentMapping[fsId] = currentMapping[fsId].filter(item => !allBmsIds.has(item.id));
+                        }
+                    }
+
+                    fsPolys.forEach(el => {
+                        let fsIdFull = el.getAttribute('data-feature-id');
+                        let originalPts = el.getAttribute('points');
+                        let coords = parsePoints(originalPts);
+                        
+                        let transformedPts = coords.map(pt => {
+                            let svgPt = svgNode.createSVGPoint();
+                            svgPt.x = pt[0];
+                            svgPt.y = pt[1];
+                            let tPt = svgPt.matrixTransform(fsCtm);
+                            return [tPt.x, tPt.y];
+                        });
+
+                        let poly = preparePolygon(transformedPts);
+                        let fsArea = getPolygonArea(poly);
+                        if (fsArea < 0.1) return;
+                        
+                        let fsBBox = getBBox(poly[0]);
+                        let mappedBmsZones = [];
+
+                        let rawInfo = el.getAttribute('data-info');
+                        let spaceClass = "n/a";
+                        if (rawInfo) {
+                            try {
+                                let infoObj = JSON.parse(rawInfo);
+                                if (infoObj["Space Class"]) spaceClass = infoObj["Space Class"].toLowerCase();
+                            } catch(e) {}
+                        }
+                        let threshold = OVERLAP_OVERRIDES[spaceClass];
+                        if (threshold === undefined) {
+                            threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;
+                        }
+
+                        bmsData.forEach(bms => {
+                            if (bms.area < 0.1) return;
+                            if (!bboxesIntersect(fsBBox, bms.bbox)) return;
+
+                            try {
+                                let isect = polygonClipping.intersection([poly], [bms.poly]);
+                                let overlapArea = getMultipolygonArea(isect);
+
+                                if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {
+                                    mappedBmsZones.push({ id: bms.id, overlap: overlapArea, bms_area: bms.area, data_name: bms.data_name });
+                                }
+                            } catch (e) {
+                                console.warn("Polygon Intersection failed for", fsIdFull, bms.id, e);
+                            }
+                        });
+
+                        if (mappedBmsZones.length > 0) {
+                            if (!currentMapping[fsIdFull] || (currentMapping[fsIdFull].length > 0 && currentMapping[fsIdFull][0].id === "Not Served")) {
+                                currentMapping[fsIdFull] = [];
+                            }
                             
-                            let fsBBox = getBBox(poly[0]);
-                            let mappedBmsZones = [];
-
-                            bmsData.forEach(bms => {
-                                if (bms.area < 0.1) return;
-                                if (!bboxesIntersect(fsBBox, bms.bbox)) return;
-
-                                try {
-                                    let isect = polygonClipping.intersection([poly], [bms.poly]);
-                                    let overlapArea = getMultipolygonArea(isect);
-
-                                    let rawInfo = el.getAttribute('data-info');
-                                    let spaceClass = "n/a";
-                                    if (rawInfo) {
-                                        try {
-                                            let infoObj = JSON.parse(rawInfo);
-                                            if (infoObj["Space Class"]) spaceClass = infoObj["Space Class"].toLowerCase();
-                                        } catch(e) {}
-                                    }
-                                    let threshold = OVERLAP_OVERRIDES[spaceClass];
-                                    if (threshold === undefined) {
-                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;
-                                    }
-
-                                    let rawInfo = el.getAttribute('data-info');
-                                    let spaceClass = "n/a";
-                                    if (rawInfo) {
-                                        try {
-                                            let infoObj = JSON.parse(rawInfo);
-                                            if (infoObj["Space Class"]) spaceClass = infoObj["Space Class"].toLowerCase();
-                                        } catch(e) {}
-                                    }
-                                    let threshold = OVERLAP_OVERRIDES[spaceClass];
-                                    if (threshold === undefined) {
-                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;
-                                    }
-
-                                    if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {
-                                        mappedBmsZones.push({ id: bms.id, overlap: overlapArea, bms_area: bms.area, data_name: bms.data_name });
-                                    }
-                                } catch (e) {
-                                    console.warn("Polygon Intersection failed for", fsIdFull, bms.id, e);
+                            let totalEquip = currentMapping[fsIdFull].length + mappedBmsZones.length;
+                            
+                            mappedBmsZones.forEach(z => {
+                                let spacePctVal = (totalEquip === 1) ? "100%" : Math.round((z.overlap / fsArea) * 100) + "%";
+                                let zonePctVal = Math.round((z.overlap / z.bms_area) * 100) + "%";
+                                if (!currentMapping[fsIdFull].find(item => item.id === z.id)) {
+                                    currentMapping[fsIdFull].push({ id: z.id, space_pct: spacePctVal, zone_pct: zonePctVal, data_name: z.data_name });
                                 }
                             });
-
-                            if (mappedBmsZones.length > 0) {
-                                if (!currentMapping[fsIdFull] || (currentMapping[fsIdFull].length > 0 && currentMapping[fsIdFull][0].id === "Not Served")) {
-                                    currentMapping[fsIdFull] = [];
-                                }
-                                
-                                let totalEquip = currentMapping[fsIdFull].length + mappedBmsZones.length;
-                                
-                                mappedBmsZones.forEach(z => {
-                                    let spacePctVal = (totalEquip === 1) ? "100%" : Math.round((z.overlap / fsArea) * 100) + "%";
-                                    let zonePctVal = Math.round((z.overlap / z.bms_area) * 100) + "%";
-                                    if (!currentMapping[fsIdFull].find(item => item.id === z.id)) {
-                                        currentMapping[fsIdFull].push({ id: z.id, space_pct: spacePctVal, zone_pct: zonePctVal, data_name: z.data_name });
-                                    }
-                                });
-                            }
-                        });
-                        
-                        for (const fsId in currentMapping) {
-                            if (!currentMapping[fsId] || currentMapping[fsId].length === 0) {
-                                currentMapping[fsId] = [{ id: "Not Served", space_pct: "100%", zone_pct: "N/A", data_name: "N/A" }];
-                            }
                         }
-                        
-                        updateTableUI(currentMapping);
-                        alert("Mappings regenerated successfully for ALL sub-plans!");
-                    } catch (err) {
-                        console.error(err);
-                        alert("An error occurred during regeneration. Check the developer console.");
-                    } finally {
-                        btn.textContent = oldText;
-                        btn.disabled = false;
+                    });
+                    
+                    for (const fsId in currentMapping) {
+                        if (!currentMapping[fsId] || currentMapping[fsId].length === 0) {
+                            currentMapping[fsId] = [{ id: "Not Served", space_pct: "100%", zone_pct: "N/A", data_name: "N/A" }];
+                        }
                     }
-                }, 50);
+                    
+                    updateTableUI(currentMapping);
+                    alert("Mappings regenerated successfully for ALL sub-plans!");
+                } catch (err) {
+                    console.error(err);
+                    alert("An error occurred during regeneration. Check the developer console.");
+                } finally {
+                    btn.textContent = oldText;
+                    btn.disabled = false;
+                }
+            }, 50);
+        }
+
+        function updateTableUI(mapping) {
+            const tbody = document.querySelector('.data-table tbody');
+            tbody.innerHTML = '';
+
+            const fsIds = Object.keys(mapping).sort();
+            if (fsIds.length === 0) {
+                 tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; padding: 25px;">No mappings could be established for this alignment.</td></tr>';
+                 switchView('table');
+                 return;
             }
 
-            function updateTableUI(mapping) {
-                const tbody = document.querySelector('.data-table tbody');
-                tbody.innerHTML = '';
-
-                const fsIds = Object.keys(mapping).sort();
-                if (fsIds.length === 0) {
-                     tbody.innerHTML = '<tr><td colspan="2" style="text-align:center; padding: 25px;">No mappings could be established for this alignment.</td></tr>';
-                     switchView('table');
-                     return;
+            fsIds.forEach(fsId => {
+                let shortFsId = fsId;
+                if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
+                    shortFsId = fsId.substring(buildingPrefix.length + 1);
                 }
 
-                fsIds.forEach(fsId => {
-                    let shortFsId = fsId;
-                    if (buildingPrefix && fsId.startsWith(buildingPrefix + "-")) {
-                        shortFsId = fsId.substring(buildingPrefix.length + 1);
-                    }
+                let tr = document.createElement('tr');
 
-                    let tr = document.createElement('tr');
+                let td1 = document.createElement('td');
+                let a1 = document.createElement('a');
+                a1.href = "javascript:void(0)";
+                a1.onclick = () => highlightFeature('fs-poly', fsId);
+                a1.textContent = shortFsId;
+                td1.appendChild(a1);
 
-                    let td1 = document.createElement('td');
-                    let a1 = document.createElement('a');
-                    a1.href = "javascript:void(0)";
-                    a1.onclick = () => highlightFeature('fs-poly', fsId);
-                    a1.textContent = shortFsId;
-                    td1.appendChild(a1);
-
-                    let td2 = document.createElement('td');
-                    if (mapping[fsId].length === 1 && mapping[fsId][0].id === "Not Served") {
-                        td2.textContent = "Not Served";
-                    } else {
-                        let bmsLinks = mapping[fsId].map(item => {
-                            return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${item.id}')">${item.id} (Space: ${item.space_pct} | Zone: ${item.zone_pct})</a>`;
-                        });
-                        td2.innerHTML = bmsLinks.join(', ');
-                    }
-
-                    tr.appendChild(td1);
-                    tr.appendChild(td2);
-                    tbody.appendChild(tr);
-                });
-                
-                switchView('table');
-                
-                const tableBtn = document.getElementById('btn-table');
-                tableBtn.style.transition = 'background 0.3s';
-                tableBtn.style.backgroundColor = '#28a745'; 
-                setTimeout(() => { tableBtn.style.backgroundColor = ''; }, 600);
-            }
-
-            function closePopup() {
-                document.getElementById('popup').style.display = 'none';
-                document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
-            }
-
-            function switchView(view) {
-                closePopup();
-                if (view === 'map') {
-                    document.getElementById('main-content').style.display = 'flex';
-                    document.getElementById('table-container').style.display = 'none';
-                    document.getElementById('btn-map').classList.add('active');
-                    document.getElementById('btn-table').classList.remove('active');
-                    document.getElementById('btn-export-table').style.display = 'none';
+                let td2 = document.createElement('td');
+                if (mapping[fsId].length === 1 && mapping[fsId][0].id === "Not Served") {
+                    td2.textContent = "Not Served";
                 } else {
-                    document.getElementById('main-content').style.display = 'none';
-                    document.getElementById('table-container').style.display = 'block';
-                    document.getElementById('btn-map').classList.remove('active');
-                    document.getElementById('btn-table').classList.add('active');
-                    document.getElementById('btn-export-table').style.display = 'inline-block';
+                    let bmsLinks = mapping[fsId].map(item => {
+                        return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${item.id}')">${item.id} (Space: ${item.space_pct} | Zone: ${item.zone_pct})</a>`;
+                    });
+                    td2.innerHTML = bmsLinks.join(', ');
                 }
-            }
 
-            const svg = d3.select("#map-svg");
-            const zoomGroup = d3.select("#zoom-group");
-            const popup = document.getElementById('popup');
+                tr.appendChild(td1);
+                tr.appendChild(td2);
+                tbody.appendChild(tr);
+            });
             
-            const zoom = d3.zoom()
-                .scaleExtent([0.1, 30])
-                .on("start", () => { d3.select("#svg-container").classed("is-panning", true); })
-                .on("zoom", (event) => { zoomGroup.attr("transform", event.transform); })
-                .on("end", () => { d3.select("#svg-container").classed("is-panning", false); });
-            svg.call(zoom);
+            switchView('table');
+            
+            const tableBtn = document.getElementById('btn-table');
+            tableBtn.style.transition = 'background 0.3s';
+            tableBtn.style.backgroundColor = '#28a745'; 
+            setTimeout(() => { tableBtn.style.backgroundColor = ''; }, 600);
+        }
 
-            function resetZoom() {
-                try {
-                    const bbox = document.getElementById('zoom-group').getBBox();
-                    if (bbox.width === 0 || bbox.height === 0) throw new Error("Empty BBox");
-                    
-                    const cx = bbox.x + bbox.width / 2;
-                    const cy = bbox.y + bbox.height / 2;
-                    const w = bbox.width;
-                    const h = bbox.height;
-                    
-                    const svgNode = document.getElementById('map-svg');
-                    const viewBox = svgNode.viewBox.baseVal;
-                    
-                    const scaleX = viewBox.width / w;
-                    const scaleY = viewBox.height / h;
-                    let targetScale = Math.min(scaleX, scaleY) * 0.9; 
-                    targetScale = Math.min(Math.max(targetScale, 0.1), 15);
-                    
-                    const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
-                    const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
-                    
-                    d3.select("#map-svg").transition().duration(750).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale));
-                } catch (e) {
-                    d3.select("#map-svg").transition().duration(750).call(zoom.transform, d3.zoomIdentity);
-                }
-                closePopup();
+        function closePopup() {
+            document.getElementById('popup').style.display = 'none';
+            document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
+        }
+
+        function switchView(view) {
+            closePopup();
+            if (view === 'map') {
+                document.getElementById('main-content').style.display = 'flex';
+                document.getElementById('table-container').style.display = 'none';
+                document.getElementById('btn-map').classList.add('active');
+                document.getElementById('btn-table').classList.remove('active');
+                document.getElementById('btn-export-table').style.display = 'none';
+            } else {
+                document.getElementById('main-content').style.display = 'none';
+                document.getElementById('table-container').style.display = 'block';
+                document.getElementById('btn-map').classList.remove('active');
+                document.getElementById('btn-table').classList.add('active');
+                document.getElementById('btn-export-table').style.display = 'inline-block';
             }
+        }
 
-            document.getElementById('toggle-bms').addEventListener('change', function() {
-                document.getElementById('bms-wrapper').style.display = this.checked ? 'inline' : 'none';
-                closePopup();
-            });
-            document.getElementById('toggle-fs').addEventListener('change', function() {
-                document.getElementById('fs-layer').style.display = this.checked ? 'inline' : 'none';
-                closePopup();
-            });
+        const svg = d3.select("#map-svg");
+        const zoomGroup = d3.select("#zoom-group");
+        const popup = document.getElementById('popup');
+        
+        const zoom = d3.zoom()
+            .scaleExtent([0.1, 30])
+            .on("start", () => { d3.select("#svg-container").classed("is-panning", true); })
+            .on("zoom", (event) => { zoomGroup.attr("transform", event.transform); })
+            .on("end", () => { d3.select("#svg-container").classed("is-panning", false); });
+        svg.call(zoom);
 
-            function renderPopupHTML(info) {
-                let content = `<h3 style="margin-top: 0; color: ${info.Layer === 'BMS HVAC' ? 'blue' : 'red'}">${info.Layer} Detail</h3>`;
-                content += '<table>';
-                for (const [key, val] of Object.entries(info)) {
-                    if (key !== 'Layer' && !key.startsWith('_')) {
-                        content += `<tr><td>${key}</td><td>${val}</td></tr>`;
-                    }
-                }
-                content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
-                return content;
-            }
-
-            function positionPopup(targetElement, event = null) {
-                const popupRect = popup.getBoundingClientRect();
-                let left, top;
-
-                if (event) {
-                    left = event.clientX + 15;
-                    top = event.clientY + 15;
-                } else {
-                    const targetRect = targetElement.getBoundingClientRect();
-                    left = targetRect.right + 15;
-                    top = targetRect.top + (targetRect.height / 2) - (popupRect.height / 2);
-                }
-
-                if (left + popupRect.width > window.innerWidth) left = window.innerWidth - popupRect.width - 25;
-                if (left < 335) left = 335; 
-                if (top + popupRect.height > window.innerHeight) top = window.innerHeight - popupRect.height - 25;
-                if (top < 65) top = 65; 
-
-                popup.style.left = left + 'px';
-                popup.style.top = top + 'px';
-            }
-
-            function highlightFeature(polyClass, featureId) {
-                switchView('map');
+        function resetZoom() {
+            try {
+                const bbox = document.getElementById('zoom-group').getBBox();
+                if (bbox.width === 0 || bbox.height === 0) throw new Error("Empty BBox");
                 
-                if (polyClass === 'fs-poly' && !document.getElementById('toggle-fs').checked) {
-                    document.getElementById('toggle-fs').click();
-                }
-                if (polyClass === 'bms-poly' && !document.getElementById('toggle-bms').checked) {
-                    document.getElementById('toggle-bms').click();
-                }
+                const cx = bbox.x + bbox.width / 2;
+                const cy = bbox.y + bbox.height / 2;
+                const w = bbox.width;
+                const h = bbox.height;
+                
+                const svgNode = document.getElementById('map-svg');
+                const viewBox = svgNode.viewBox.baseVal;
+                
+                const scaleX = viewBox.width / w;
+                const scaleY = viewBox.height / h;
+                let targetScale = Math.min(scaleX, scaleY) * 0.9; 
+                targetScale = Math.min(Math.max(targetScale, 0.1), 15);
+                
+                const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
+                const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
+                
+                d3.select("#map-svg").transition().duration(750).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale));
+            } catch (e) {
+                d3.select("#map-svg").transition().duration(750).call(zoom.transform, d3.zoomIdentity);
+            }
+            closePopup();
+        }
 
+        document.getElementById('toggle-bms').addEventListener('change', function() {
+            document.getElementById('bms-wrapper').style.display = this.checked ? 'inline' : 'none';
+            closePopup();
+        });
+        document.getElementById('toggle-fs').addEventListener('change', function() {
+            document.getElementById('fs-layer').style.display = this.checked ? 'inline' : 'none';
+            closePopup();
+        });
+
+        function renderPopupHTML(info) {
+            let content = `<h3 style="margin-top: 0; color: ${info.Layer === 'BMS HVAC' ? 'blue' : 'red'}">${info.Layer} Detail</h3>`;
+            content += '<table>';
+            for (const [key, val] of Object.entries(info)) {
+                if (key !== 'Layer' && !key.startsWith('_')) {
+                    content += `<tr><td>${key}</td><td>${val}</td></tr>`;
+                }
+            }
+            content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+            return content;
+        }
+
+        function positionPopup(targetElement, event = null) {
+            const popupRect = popup.getBoundingClientRect();
+            let left, top;
+
+            if (event) {
+                left = event.clientX + 15;
+                top = event.clientY + 15;
+            } else {
+                const targetRect = targetElement.getBoundingClientRect();
+                left = targetRect.right + 15;
+                top = targetRect.top + (targetRect.height / 2) - (popupRect.height / 2);
+            }
+
+            if (left + popupRect.width > window.innerWidth) left = window.innerWidth - popupRect.width - 25;
+            if (left < 335) left = 335; 
+            if (top + popupRect.height > window.innerHeight) top = window.innerHeight - popupRect.height - 25;
+            if (top < 65) top = 65; 
+
+            popup.style.left = left + 'px';
+            popup.style.top = top + 'px';
+        }
+
+        function highlightFeature(polyClass, featureId) {
+            switchView('map');
+            
+            if (polyClass === 'fs-poly' && !document.getElementById('toggle-fs').checked) {
+                document.getElementById('toggle-fs').click();
+            }
+            if (polyClass === 'bms-poly' && !document.getElementById('toggle-bms').checked) {
+                document.getElementById('toggle-bms').click();
+            }
+
+            const targets = document.querySelectorAll(`.${polyClass}[data-feature-id="${featureId}"]`);
+            if (targets.length === 0) return;
+
+            closePopup();
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+
+            targets.forEach(target => {
+                target.classList.add('is-selected');
+
+                const gNode = target.parentNode;
+                gNode.parentNode.appendChild(gNode);
+
+                if (polyClass === 'bms-poly') {
+                    const parentLayer = target.closest('.bms-layer-group');
+                    if (parentLayer) parentLayer.appendChild(gNode);
+                } else {
+                    const layer = document.getElementById('fs-layer');
+                    layer.parentNode.appendChild(layer);
+                }
+                
+                const bbox = target.getBBox();
+                if (bbox.x < minX) minX = bbox.x;
+                if (bbox.y < minY) minY = bbox.y;
+                if (bbox.x + bbox.width > maxX) maxX = bbox.x + bbox.width;
+                if (bbox.y + bbox.height > maxY) maxY = bbox.y + bbox.height;
+            });
+
+            const firstTarget = targets[0];
+            const info = JSON.parse(firstTarget.getAttribute('data-info'));
+            
+            const svgNode = document.getElementById('map-svg');
+            const viewBox = svgNode.viewBox.baseVal;
+            
+            let cx = minX + (maxX - minX) / 2;
+            let cy = minY + (maxY - minY) / 2;
+            let w = maxX - minX;
+            let h = maxY - minY;
+            
+            let ctm = svgNode.createSVGMatrix();
+            if (polyClass === 'bms-poly') {
+                const bmsLayer = firstTarget.closest('.bms-layer-group');
+                if (bmsLayer && bmsLayer.transform.baseVal.numberOfItems > 0) {
+                    const consolidated = bmsLayer.transform.baseVal.consolidate();
+                    if (consolidated) ctm = consolidated.matrix;
+                }
+            }
+            
+            let svgPt = svgNode.createSVGPoint();
+            svgPt.x = cx;
+            svgPt.y = cy;
+            let tPt = svgPt.matrixTransform(ctm);
+            cx = tPt.x;
+            cy = tPt.y;
+            
+            w *= ctm.a || 1; 
+            h *= ctm.d || 1;
+            
+            const scaleX = viewBox.width / (Math.abs(w) || 100);
+            const scaleY = viewBox.height / (Math.abs(h) || 100);
+            let targetScale = Math.min(scaleX, scaleY) * 0.8; 
+            targetScale = Math.min(Math.max(targetScale, 1.5), 15);
+            
+            const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
+            const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
+            
+            d3.select("#map-svg").transition().duration(850).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale))
+                .on("end", () => {
+                    popup.innerHTML = renderPopupHTML(info);
+                    popup.style.display = 'block';
+                    positionPopup(firstTarget);
+                });
+        }
+
+        d3.select("#svg-container").on("click", (event) => {
+            if (event.defaultPrevented) return;
+            closePopup(); 
+
+            const elements = document.elementsFromPoint(event.clientX, event.clientY);
+            let clickedTarget = null;
+
+            if (event.ctrlKey) {
+                clickedTarget = elements.find(el => el.classList.contains('bms-poly'));
+            } else if (event.altKey) {
+                clickedTarget = elements.find(el => el.classList.contains('fs-poly'));
+            } else {
+                clickedTarget = elements.find(el => el.classList.contains('fs-poly') || el.classList.contains('bms-poly'));
+            }
+
+            if (clickedTarget) {
+                const featureId = clickedTarget.getAttribute('data-feature-id');
+                const polyClass = clickedTarget.classList.contains('bms-poly') ? 'bms-poly' : 'fs-poly';
+                
                 const targets = document.querySelectorAll(`.${polyClass}[data-feature-id="${featureId}"]`);
-                if (targets.length === 0) return;
-
-                closePopup();
-                let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-
+                
                 targets.forEach(target => {
                     target.classList.add('is-selected');
 
@@ -1278,106 +1362,18 @@
                     if (polyClass === 'bms-poly') {
                         const parentLayer = target.closest('.bms-layer-group');
                         if (parentLayer) parentLayer.appendChild(gNode);
-                    } else {
-                        const layer = document.getElementById('fs-layer');
-                        layer.parentNode.appendChild(layer);
+                    } else if (polyClass === 'fs-poly') {
+                        const fsLayer = document.getElementById('fs-layer');
+                        fsLayer.parentNode.appendChild(fsLayer);
                     }
-                    
-                    const bbox = target.getBBox();
-                    if (bbox.x < minX) minX = bbox.x;
-                    if (bbox.y < minY) minY = bbox.y;
-                    if (bbox.x + bbox.width > maxX) maxX = bbox.x + bbox.width;
-                    if (bbox.y + bbox.height > maxY) maxY = bbox.y + bbox.height;
                 });
 
-                const firstTarget = targets[0];
-                const info = JSON.parse(firstTarget.getAttribute('data-info'));
-                
-                const svgNode = document.getElementById('map-svg');
-                const viewBox = svgNode.viewBox.baseVal;
-                
-                let cx = minX + (maxX - minX) / 2;
-                let cy = minY + (maxY - minY) / 2;
-                let w = maxX - minX;
-                let h = maxY - minY;
-                
-                let ctm = svgNode.createSVGMatrix();
-                if (polyClass === 'bms-poly') {
-                    const bmsLayer = firstTarget.closest('.bms-layer-group');
-                    if (bmsLayer && bmsLayer.transform.baseVal.numberOfItems > 0) {
-                        const consolidated = bmsLayer.transform.baseVal.consolidate();
-                        if (consolidated) ctm = consolidated.matrix;
-                    }
-                }
-                
-                let svgPt = svgNode.createSVGPoint();
-                svgPt.x = cx;
-                svgPt.y = cy;
-                let tPt = svgPt.matrixTransform(ctm);
-                cx = tPt.x;
-                cy = tPt.y;
-                
-                w *= ctm.a || 1; 
-                h *= ctm.d || 1;
-                
-                const scaleX = viewBox.width / (Math.abs(w) || 100);
-                const scaleY = viewBox.height / (Math.abs(h) || 100);
-                let targetScale = Math.min(scaleX, scaleY) * 0.8; 
-                targetScale = Math.min(Math.max(targetScale, 1.5), 15);
-                
-                const zoomTx = viewBox.x + viewBox.width / 2 - cx * targetScale;
-                const zoomTy = viewBox.y + viewBox.height / 2 - cy * targetScale;
-                
-                d3.select("#map-svg").transition().duration(850).call(zoom.transform, d3.zoomIdentity.translate(zoomTx, zoomTy).scale(targetScale))
-                    .on("end", () => {
-                        popup.innerHTML = renderPopupHTML(info);
-                        popup.style.display = 'block';
-                        positionPopup(firstTarget);
-                    });
+                const info = JSON.parse(clickedTarget.getAttribute('data-info'));
+                popup.innerHTML = renderPopupHTML(info);
+                popup.style.display = 'block';
+                positionPopup(clickedTarget, event);
             }
-
-            d3.select("#svg-container").on("click", (event) => {
-                if (event.defaultPrevented) return;
-                closePopup(); 
-
-                const elements = document.elementsFromPoint(event.clientX, event.clientY);
-                let clickedTarget = null;
-
-                if (event.ctrlKey) {
-                    clickedTarget = elements.find(el => el.classList.contains('bms-poly'));
-                } else if (event.altKey) {
-                    clickedTarget = elements.find(el => el.classList.contains('fs-poly'));
-                } else {
-                    clickedTarget = elements.find(el => el.classList.contains('fs-poly') || el.classList.contains('bms-poly'));
-                }
-
-                if (clickedTarget) {
-                    const featureId = clickedTarget.getAttribute('data-feature-id');
-                    const polyClass = clickedTarget.classList.contains('bms-poly') ? 'bms-poly' : 'fs-poly';
-                    
-                    const targets = document.querySelectorAll(`.${polyClass}[data-feature-id="${featureId}"]`);
-                    
-                    targets.forEach(target => {
-                        target.classList.add('is-selected');
-
-                        const gNode = target.parentNode;
-                        gNode.parentNode.appendChild(gNode);
-
-                        if (polyClass === 'bms-poly') {
-                            const parentLayer = target.closest('.bms-layer-group');
-                            if (parentLayer) parentLayer.appendChild(gNode);
-                        } else if (polyClass === 'fs-poly') {
-                            const fsLayer = document.getElementById('fs-layer');
-                            fsLayer.parentNode.appendChild(fsLayer);
-                        }
-                    });
-
-                    const info = JSON.parse(clickedTarget.getAttribute('data-info'));
-                    popup.innerHTML = renderPopupHTML(info);
-                    popup.style.display = 'block';
-                    positionPopup(clickedTarget, event);
-                }
-            });
-        </script>
-    </body>
-    </html>
+        });
+    </script>
+</body>
+</html>

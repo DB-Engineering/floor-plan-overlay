@@ -503,7 +503,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                 if fs_poly.intersects(bms_poly):
                     overlap_area = fs_poly.intersection(bms_poly).area
                     if (overlap_area / fs_poly.area > threshold) or (overlap_area / bms_poly.area > threshold):
-                        # Capture both the overlap and the total BMS area
                         master_mapping[fs_id][rm_id] = {
                             "overlap": overlap_area,
                             "bms_area": bms_poly.area
@@ -617,10 +616,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     with open(template_path, "r", encoding="utf-8") as f:
         html_template = f.read()
 
-    html_template = html_template.replace("const bmsConfigs = {bms_configs_json};", "const bmsConfigs = {bms_configs_json};\n            const OVERLAP_OVERRIDES = {overlap_overrides_json};")
-    html_template = html_template.replace("let overlapArea = getMultipolygonArea(isect);", "let overlapArea = getMultipolygonArea(isect);\n\n                                    let rawInfo = el.getAttribute('data-info');\n                                    let spaceClass = \"n/a\";\n                                    if (rawInfo) {\n                                        try {\n                                            let infoObj = JSON.parse(rawInfo);\n                                            if (infoObj[\"Space Class\"]) spaceClass = infoObj[\"Space Class\"].toLowerCase();\n                                        } catch(e) {}\n                                    }\n                                    let threshold = OVERLAP_OVERRIDES[spaceClass];\n                                    if (threshold === undefined) {\n                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;\n                                    }")
-    html_template = html_template.replace("if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {", "if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {")
-
     html_content = html_template \
         .replace("{building_prefix}", str(fs_ident)) \
         .replace("{bms_svg_groups}", "\n".join(bms_svg_groups)) \
@@ -650,7 +645,6 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    # UPDATED HEADER HERE
     ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"])
     
     for identifier, mappings in all_floor_mappings.items():
