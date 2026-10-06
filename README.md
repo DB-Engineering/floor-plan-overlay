@@ -90,23 +90,24 @@ This script has been updated to automatically filter out ALC WebCTRL artifacts (
 **Usage:**
 
 ```bash
-python scripts/unify_floorplans.py
+python scripts/unify_floorplans.py [--target_floor US-MTV-47-1] [--overlap_overrides /path/to/overlap_overrides.xlsx]
 ```
 
 **Command Line Arguments:**
 
 * `--target_floor` *(Optional)*: A specific floor identifier to process (e.g., `US-MTV-47-1`). If omitted, the script processes all valid pairs found in the directories.
+* `--overlap_overrides` *(Optional)*: Path to an Excel file used to override the default 50% overlap mapping logic for specific Room Classes. The file should contain two columns: `space_class` and `overlap_threshold` (e.g., `desk` | `40%`). If a space class is not found in the file, it gracefully falls back to the default `50%`.
 
 **Resource Files (Automatically Loaded):**
 The script dynamically maps from the project root to automatically pull resources from their respective directories. It looks for the following Excel files in the `resource_files/` directory:
 * `manual_mappings.xlsx`: Overrides automatic file pairing, redirects BMS identifiers to specific FloorScope SVGs, or blacklists specific floors from processing (using `BLACKLIST` or `NO` in the `execute_mapping` column).
-* `all_alignments.xlsx`: Contains manual alignment transforms (translation, scaling, rotation)
+* `all_alignments.xlsx`: Contains manual alignment transforms (translation, scaling, rotation). If a floor is found here, it bypasses automatic alignment.
 
 **Outputs (Saved to `/interactive_floor_plans/`):**
 
 * `{floor_name}.html`: Standalone, interactive HTML files for each matched floor.
 * `viewer.html`: The master interface for browsing your mapped floor plans, featuring a searchable dropdown, sequential navigation, and manual alignment controls.
-* `master_mapping_report.xlsx`: The final structured database of equipment-to-room mappings
+* `master_mapping_report.xlsx`: The final structured database of equipment-to-room mappings. Includes columns for `percentage_of_space_served`, `space_class`, and `area_sq_ft`. Also contains a tab listing any unmapped BMS files.
 * `all_alignments_data.js`: A Javascript payload of calculated transforms allowing the frontend viewer to read, modify, and export updated manual alignments.
 
 ### Step 4: Export Mappings to PLX

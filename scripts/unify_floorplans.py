@@ -211,6 +211,40 @@ def extract_bms_rooms(svg_content):
         
     return rooms
 
+def load_overlap_overrides(file_path):
+    overrides = {'default': 0.50}
+    if not file_path or not os.path.exists(file_path):
+        return overrides
+        
+    try:
+        wb = openpyxl.load_workbook(file_path)
+        ws = wb.active
+        headers = [str(cell.value).strip().lower() if cell.value else "" for cell in ws[1]]
+        
+        if 'space_class' not in headers or 'overlap_threshold' not in headers:
+            print(f"⚠️ Warning: 'space_class' or 'overlap_threshold' missing in {file_path}")
+            return overrides
+            
+        sc_idx = headers.index('space_class')
+        ot_idx = headers.index('overlap_threshold')
+        
+        for row in ws.iter_rows(min_row=2, values_only=True):
+            sc = str(row[sc_idx]).strip().lower() if row[sc_idx] is not None else ""
+            ot_str = str(row[ot_idx]).strip() if row[ot_idx] is not None else ""
+            
+            if sc and ot_str:
+                try:
+                    ot_val = float(ot_str.replace('%', '')) / 100.0 if '%' in ot_str else float(ot_str)
+                    if ot_val > 1.0: ot_val = ot_val / 100.0 # Catch inputs like "40" instead of "40%"
+                    overrides[sc] = ot_val
+                except ValueError:
+                    pass
+        print(f"📥 Loaded {len(overrides) - 1} overlap overrides from {file_path}")
+    except Exception as e:
+        print(f"⚠️ Could not load overlap overrides from {file_path}: {e}")
+        
+    return overrides
+
 def load_manual_alignments(file_path):
     if not file_path or not os.path.exists(file_path):
         return {}
@@ -418,7 +452,7 @@ def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_colo
     
     return "\n".join(elements)
 
-def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident):
+def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident, overlap_overrides):
     master_mapping = {}
     fs_details = {}
     
@@ -461,11 +495,15 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
         for fs_id, fs_poly in fs_mirrored.items():
+            # Get specific threshold based on Space Class
+            fs_space_class = fs_rooms[fs_id]['data'].get("Space Class", "N/A").lower()
+            threshold = overlap_overrides.get(fs_space_class, overlap_overrides.get('default', 0.50))
+            
             for rm_id, bms_item in bms_rooms_aligned.items():
                 bms_poly = bms_item['poly']
                 if fs_poly.intersects(bms_poly):
                     overlap_area = fs_poly.intersection(bms_poly).area
-                    if (overlap_area / fs_poly.area > 0.50) or (overlap_area / bms_poly.area > 0.50):
+                    if (overlap_area / fs_poly.area > threshold) or (overlap_area / bms_poly.area > threshold):
                         master_mapping[fs_id][rm_id] = overlap_area
                         
         svg_elements = []
@@ -502,6 +540,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
     fs_details_json = json.dumps(fs_details)
+    overlap_overrides_json = json.dumps(overlap_overrides)
     
     render_fs_rooms = {k: {'poly': fs_mirrored[k], 'data': fs_rooms[k]['data']} for k in fs_mirrored.keys() if k in fs_rooms}
     
@@ -559,6 +598,11 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     with open(template_path, "r", encoding="utf-8") as f:
         html_template = f.read()
 
+    # NOTE: The script dynamically injects the new OVERLAP_OVERRIDES constant into the template
+    html_template = html_template.replace("const bmsConfigs = {bms_configs_json};", "const bmsConfigs = {bms_configs_json};\n            const OVERLAP_OVERRIDES = {overlap_overrides_json};")
+    html_template = html_template.replace("let overlapArea = getMultipolygonArea(isect);", "let overlapArea = getMultipolygonArea(isect);\n\n                                    let rawInfo = el.getAttribute('data-info');\n                                    let spaceClass = \"n/a\";\n                                    if (rawInfo) {\n                                        try {\n                                            let infoObj = JSON.parse(rawInfo);\n                                            if (infoObj[\"Space Class\"]) spaceClass = infoObj[\"Space Class\"].toLowerCase();\n                                        } catch(e) {}\n                                    }\n                                    let threshold = OVERLAP_OVERRIDES[spaceClass];\n                                    if (threshold === undefined) {\n                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;\n                                    }")
+    html_template = html_template.replace("if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {", "if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {")
+
     html_content = html_template \
         .replace("{building_prefix}", str(fs_ident)) \
         .replace("{bms_svg_groups}", "\n".join(bms_svg_groups)) \
@@ -570,7 +614,8 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         .replace("{fs_all_pts_json}", str(fs_all_pts_json)) \
         .replace("{mapping_json}", str(mapping_json)) \
         .replace("{bms_configs_json}", str(bms_configs_json)) \
-        .replace("{fs_details_json}", str(fs_details_json))
+        .replace("{fs_details_json}", str(fs_details_json)) \
+        .replace("{overlap_overrides_json}", str(overlap_overrides_json))
 
     with open(output_filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
@@ -644,7 +689,7 @@ def create_viewer(output_dir):
     print(f"✅ Viewer created successfully!")
     print(f"Open this file in your browser: {output_path}")
 
-def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None):
+def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None, overlap_overrides_path=None):
     if not os.path.exists(fs_dir):
         print(f"❌ Error: Floor Scope directory not found at '{fs_dir}'")
         return
@@ -655,6 +700,7 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     os.makedirs(output_dir, exist_ok=True)
     manual_alignments = load_manual_alignments(manual_alignments_path)
     manual_mappings = load_manual_mappings(manual_mappings_path)
+    overlap_overrides = load_overlap_overrides(overlap_overrides_path)
 
     fs_files = [f for f in os.listdir(fs_dir) if f.lower().endswith('.svg')]
     bms_files = [f for f in os.listdir(bms_dir) if f.lower().endswith('.svg')]
@@ -757,7 +803,7 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
 
         output_filename = os.path.join(output_dir, f"{fs_ident}.html")
         try:
-            export_data = build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident)
+            export_data = build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident, overlap_overrides)
             all_floor_mappings[fs_ident] = export_data
             successful_matches += len(bms_list)
             print(f"✅ Generated Interactive HTML: {output_filename}")
@@ -831,6 +877,7 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
     parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
+    parser.add_argument('--overlap_overrides', default=None, help="Path to overlap overrides XLSX")
     args = parser.parse_args()
 
     # Hardcoded core directories mapped dynamically from project_root
@@ -848,5 +895,6 @@ if __name__ == "__main__":
         output_dir=output_dir,
         target_floor=args.target_floor,
         manual_alignments_path=manual_alignments_file,
-        manual_mappings_path=manual_mappings_file
+        manual_mappings_path=manual_mappings_file,
+        overlap_overrides_path=args.overlap_overrides
     )
