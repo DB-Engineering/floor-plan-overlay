@@ -235,7 +235,7 @@ def load_overlap_overrides(file_path):
             if sc and ot_str:
                 try:
                     ot_val = float(ot_str.replace('%', '')) / 100.0 if '%' in ot_str else float(ot_str)
-                    if ot_val > 1.0: ot_val = ot_val / 100.0 # Catch inputs like "40" instead of "40%"
+                    if ot_val > 1.0: ot_val = ot_val / 100.0 
                     overrides[sc] = ot_val
                 except ValueError:
                     pass
@@ -495,7 +495,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
         for fs_id, fs_poly in fs_mirrored.items():
-            # Get specific threshold based on Space Class
             fs_space_class = fs_rooms[fs_id]['data'].get("Space Class", "N/A").lower()
             threshold = overlap_overrides.get(fs_space_class, overlap_overrides.get('default', 0.50))
             
@@ -504,7 +503,11 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                 if fs_poly.intersects(bms_poly):
                     overlap_area = fs_poly.intersection(bms_poly).area
                     if (overlap_area / fs_poly.area > threshold) or (overlap_area / bms_poly.area > threshold):
-                        master_mapping[fs_id][rm_id] = overlap_area
+                        # Capture both the overlap and the total BMS area
+                        master_mapping[fs_id][rm_id] = {
+                            "overlap": overlap_area,
+                            "bms_area": bms_poly.area
+                        }
                         
         svg_elements = []
         for rm_id, item in bms_rooms_raw.items():
@@ -524,16 +527,32 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
         if not zones:
-            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "pct": "100%"}]
+            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}]
         elif len(zones) == 1:
             rm_id = list(zones.keys())[0]
-            final_mapping[fs_id] = [{"id": rm_id, "data_name": bms_data_names.get(rm_id, "N/A"), "pct": "100%"}]
+            overlap_area = zones[rm_id]["overlap"]
+            bms_area = zones[rm_id]["bms_area"]
+            zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
+            final_mapping[fs_id] = [{
+                "id": rm_id, 
+                "data_name": bms_data_names.get(rm_id, "N/A"), 
+                "space_pct": "100%", 
+                "zone_pct": f"{round(zone_pct)}%"
+            }]
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
             arr = []
-            for rm_id, o_area in zones.items():
-                pct = (o_area / fs_area * 100) if fs_area > 0 else 0
-                arr.append({"id": rm_id, "data_name": bms_data_names.get(rm_id, "N/A"), "pct": f"{round(pct)}%"})
+            for rm_id, metrics in zones.items():
+                overlap_area = metrics["overlap"]
+                bms_area = metrics["bms_area"]
+                space_pct = (overlap_area / fs_area * 100) if fs_area > 0 else 0
+                zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
+                arr.append({
+                    "id": rm_id, 
+                    "data_name": bms_data_names.get(rm_id, "N/A"), 
+                    "space_pct": f"{round(space_pct)}%",
+                    "zone_pct": f"{round(zone_pct)}%"
+                })
             arr.sort(key=lambda x: x["id"])
             final_mapping[fs_id] = arr
             
@@ -572,13 +591,13 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
         if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
-            export_mapping.append((short_fs_id, "Not Served", "N/A", "100%", sc, ar))
+            export_mapping.append((short_fs_id, "Not Served", "N/A", "100%", "N/A", sc, ar))
         else:
-            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} ({item["pct"]})</a>' for item in mapping_list]
+            bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} (Space: {item["space_pct"]} | Zone: {item["zone_pct"]})</a>' for item in mapping_list]
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
             
             for item in mapping_list:
-                export_mapping.append((short_fs_id, item["id"], item["data_name"], item["pct"], sc, ar))
+                export_mapping.append((short_fs_id, item["id"], item["data_name"], item["space_pct"], item["zone_pct"], sc, ar))
 
     all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
     all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
@@ -598,7 +617,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     with open(template_path, "r", encoding="utf-8") as f:
         html_template = f.read()
 
-    # NOTE: The script dynamically injects the new OVERLAP_OVERRIDES constant into the template
     html_template = html_template.replace("const bmsConfigs = {bms_configs_json};", "const bmsConfigs = {bms_configs_json};\n            const OVERLAP_OVERRIDES = {overlap_overrides_json};")
     html_template = html_template.replace("let overlapArea = getMultipolygonArea(isect);", "let overlapArea = getMultipolygonArea(isect);\n\n                                    let rawInfo = el.getAttribute('data-info');\n                                    let spaceClass = \"n/a\";\n                                    if (rawInfo) {\n                                        try {\n                                            let infoObj = JSON.parse(rawInfo);\n                                            if (infoObj[\"Space Class\"]) spaceClass = infoObj[\"Space Class\"].toLowerCase();\n                                        } catch(e) {}\n                                    }\n                                    let threshold = OVERLAP_OVERRIDES[spaceClass];\n                                    if (threshold === undefined) {\n                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;\n                                    }")
     html_template = html_template.replace("if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {", "if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {")
@@ -632,7 +650,8 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"])
+    # UPDATED HEADER HERE
+    ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
@@ -641,7 +660,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         id_parts = identifier.split('-')
         site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
-        for room, eq, data_name, pct, space_class, area in mappings:
+        for room, eq, data_name, space_pct, zone_pct, space_class, area in mappings:
             if not eq.strip():
                 continue
                 
@@ -650,7 +669,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
             else:
                 combined_room = f"{identifier}-{room}"
                 
-            ws_plx.append([combined_room, eq, data_name, floor_val, pct, space_class, area])
+            ws_plx.append([combined_room, eq, data_name, floor_val, space_pct, zone_pct, space_class, area])
                 
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")

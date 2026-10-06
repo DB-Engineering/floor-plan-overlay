@@ -287,7 +287,8 @@
                     return;
                 }
                 
-                let rows = [["space_id", "equipment_name", "floor", "percentage_of_space_served", "space_class", "area_sq_ft"]];
+                // UPDATED HEADER HERE
+                let rows = [["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"]];
                 
                 const parts = buildingPrefix.split(/[-_]/);
                 const floorVal = parts.length > 0 ? parts[parts.length - 1] : "";
@@ -310,11 +311,11 @@
                     }
                     
                     if (mappedZones.length === 1 && mappedZones[0].id === "Not Served") {
-                        rows.push([spaceId, "Not Served", floorVal, "100%", details.space_class, details.area]);
+                        rows.push([spaceId, "Not Served", "N/A", floorVal, "100%", "N/A", details.space_class, details.area]);
                     } else {
                         mappedZones.forEach(item => {
                             if (item.id && item.id !== "Not Served") {
-                                rows.push([spaceId, item.id, floorVal, item.pct, details.space_class, details.area]);
+                                rows.push([spaceId, item.id, item.data_name || "N/A", floorVal, item.space_pct, item.zone_pct, details.space_class, details.area]);
                             }
                         });
                     }
@@ -714,8 +715,21 @@
                                     let isect = polygonClipping.intersection([poly], [bms.poly]);
                                     let overlapArea = getMultipolygonArea(isect);
 
-                                    if ((overlapArea / fsArea > 0.50) || (overlapArea / bms.area > 0.50)) {
-                                        mappedBmsZones.push({ id: bms.id, overlap: overlapArea });
+                                    let rawInfo = el.getAttribute('data-info');
+                                    let spaceClass = "n/a";
+                                    if (rawInfo) {
+                                        try {
+                                            let infoObj = JSON.parse(rawInfo);
+                                            if (infoObj["Space Class"]) spaceClass = infoObj["Space Class"].toLowerCase();
+                                        } catch(e) {}
+                                    }
+                                    let threshold = OVERLAP_OVERRIDES[spaceClass];
+                                    if (threshold === undefined) {
+                                        threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;
+                                    }
+
+                                    if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {
+                                        mappedBmsZones.push({ id: bms.id, overlap: overlapArea, bms_area: bms.area, data_name: bms.data_name });
                                     }
                                 } catch (e) {
                                     console.warn("Polygon Intersection failed for", fsIdFull, bms.id, e);
@@ -730,9 +744,10 @@
                                 let totalEquip = currentMapping[fsIdFull].length + mappedBmsZones.length;
                                 
                                 mappedBmsZones.forEach(z => {
-                                    let pctVal = (totalEquip === 1) ? "100%" : Math.round((z.overlap / fsArea) * 100) + "%";
+                                    let spacePctVal = (totalEquip === 1) ? "100%" : Math.round((z.overlap / fsArea) * 100) + "%";
+                                    let zonePctVal = Math.round((z.overlap / z.bms_area) * 100) + "%";
                                     if (!currentMapping[fsIdFull].find(item => item.id === z.id)) {
-                                        currentMapping[fsIdFull].push({ id: z.id, pct: pctVal });
+                                        currentMapping[fsIdFull].push({ id: z.id, space_pct: spacePctVal, zone_pct: zonePctVal, data_name: z.data_name });
                                     }
                                 });
                             }
@@ -740,7 +755,7 @@
                         
                         for (const fsId in currentMapping) {
                             if (!currentMapping[fsId] || currentMapping[fsId].length === 0) {
-                                currentMapping[fsId] = [{ id: "Not Served", pct: "100%" }];
+                                currentMapping[fsId] = [{ id: "Not Served", space_pct: "100%", zone_pct: "N/A", data_name: "N/A" }];
                             }
                         }
                         
@@ -787,7 +802,7 @@
                         td2.textContent = "Not Served";
                     } else {
                         let bmsLinks = mapping[fsId].map(item => {
-                            return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${item.id}')">${item.id} (${item.pct})</a>`;
+                            return `<a href="javascript:void(0)" onclick="highlightFeature('bms-poly', '${item.id}')">${item.id} (Space: ${item.space_pct} | Zone: ${item.zone_pct})</a>`;
                         });
                         td2.innerHTML = bmsLinks.join(', ');
                     }
