@@ -211,40 +211,6 @@ def extract_bms_rooms(svg_content):
         
     return rooms
 
-def load_overlap_overrides(file_path):
-    overrides = {'default': 0.50}
-    if not file_path or not os.path.exists(file_path):
-        return overrides
-        
-    try:
-        wb = openpyxl.load_workbook(file_path)
-        ws = wb.active
-        headers = [str(cell.value).strip().lower() if cell.value else "" for cell in ws[1]]
-        
-        if 'space_class' not in headers or 'overlap_threshold' not in headers:
-            print(f"⚠️ Warning: 'space_class' or 'overlap_threshold' missing in {file_path}")
-            return overrides
-            
-        sc_idx = headers.index('space_class')
-        ot_idx = headers.index('overlap_threshold')
-        
-        for row in ws.iter_rows(min_row=2, values_only=True):
-            sc = str(row[sc_idx]).strip().lower() if row[sc_idx] is not None else ""
-            ot_str = str(row[ot_idx]).strip() if row[ot_idx] is not None else ""
-            
-            if sc and ot_str:
-                try:
-                    ot_val = float(ot_str.replace('%', '')) / 100.0 if '%' in ot_str else float(ot_str)
-                    if ot_val > 1.0: ot_val = ot_val / 100.0 
-                    overrides[sc] = ot_val
-                except ValueError:
-                    pass
-        print(f"📥 Loaded {len(overrides) - 1} overlap overrides from {file_path}")
-    except Exception as e:
-        print(f"⚠️ Could not load overlap overrides from {file_path}: {e}")
-        
-    return overrides
-
 def load_manual_alignments(file_path):
     if not file_path or not os.path.exists(file_path):
         return {}
@@ -452,7 +418,7 @@ def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_colo
     
     return "\n".join(elements)
 
-def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident, overlap_overrides):
+def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident):
     master_mapping = {}
     fs_details = {}
     
@@ -495,14 +461,12 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
         for fs_id, fs_poly in fs_mirrored.items():
-            fs_space_class = fs_rooms[fs_id]['data'].get("Space Class", "N/A").lower()
-            threshold = overlap_overrides.get(fs_space_class, overlap_overrides.get('default', 0.50))
-            
             for rm_id, bms_item in bms_rooms_aligned.items():
                 bms_poly = bms_item['poly']
                 if fs_poly.intersects(bms_poly):
                     overlap_area = fs_poly.intersection(bms_poly).area
-                    if (overlap_area / fs_poly.area > threshold) or (overlap_area / bms_poly.area > threshold):
+                    # Any overlap > 0 triggers a mapping
+                    if overlap_area > 0:
                         master_mapping[fs_id][rm_id] = {
                             "overlap": overlap_area,
                             "bms_area": bms_poly.area
@@ -525,40 +489,32 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
+        final_mapping[fs_id] = []
         if not zones:
-            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "space_pct": "100%", "zone_pct": "N/A"}]
-        elif len(zones) == 1:
-            rm_id = list(zones.keys())[0]
-            overlap_area = zones[rm_id]["overlap"]
-            bms_area = zones[rm_id]["bms_area"]
-            zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
-            final_mapping[fs_id] = [{
-                "id": rm_id, 
-                "data_name": bms_data_names.get(rm_id, "N/A"), 
-                "space_pct": "100%", 
-                "zone_pct": f"{round(zone_pct)}%"
-            }]
+            final_mapping[fs_id].append({
+                "id": "Not Served", 
+                "data_name": "N/A", 
+                "space_pct": "N/A", 
+                "zone_pct": "N/A"
+            })
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
-            arr = []
             for rm_id, metrics in zones.items():
                 overlap_area = metrics["overlap"]
                 bms_area = metrics["bms_area"]
                 space_pct = (overlap_area / fs_area * 100) if fs_area > 0 else 0
                 zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
-                arr.append({
+                final_mapping[fs_id].append({
                     "id": rm_id, 
                     "data_name": bms_data_names.get(rm_id, "N/A"), 
-                    "space_pct": f"{round(space_pct)}%",
-                    "zone_pct": f"{round(zone_pct)}%"
+                    "space_pct": f"{space_pct:.2f}%",
+                    "zone_pct": f"{zone_pct:.2f}%"
                 })
-            arr.sort(key=lambda x: x["id"])
-            final_mapping[fs_id] = arr
+            final_mapping[fs_id].sort(key=lambda x: x["id"])
             
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
     fs_details_json = json.dumps(fs_details)
-    overlap_overrides_json = json.dumps(overlap_overrides)
     
     render_fs_rooms = {k: {'poly': fs_mirrored[k], 'data': fs_rooms[k]['data']} for k in fs_mirrored.keys() if k in fs_rooms}
     
@@ -590,7 +546,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
         if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
-            export_mapping.append((short_fs_id, "Not Served", "N/A", "100%", "N/A", sc, ar))
+            export_mapping.append((short_fs_id, "Not Served", "N/A", "N/A", "N/A", sc, ar))
         else:
             bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} (Space: {item["space_pct"]} | Zone: {item["zone_pct"]})</a>' for item in mapping_list]
             table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
@@ -627,8 +583,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         .replace("{fs_all_pts_json}", str(fs_all_pts_json)) \
         .replace("{mapping_json}", str(mapping_json)) \
         .replace("{bms_configs_json}", str(bms_configs_json)) \
-        .replace("{fs_details_json}", str(fs_details_json)) \
-        .replace("{overlap_overrides_json}", str(overlap_overrides_json))
+        .replace("{fs_details_json}", str(fs_details_json))
 
     with open(output_filename, 'w', encoding='utf-8') as f:
         f.write(html_content)
@@ -702,7 +657,7 @@ def create_viewer(output_dir):
     print(f"✅ Viewer created successfully!")
     print(f"Open this file in your browser: {output_path}")
 
-def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None, overlap_overrides_path=None):
+def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None):
     if not os.path.exists(fs_dir):
         print(f"❌ Error: Floor Scope directory not found at '{fs_dir}'")
         return
@@ -713,7 +668,6 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
     os.makedirs(output_dir, exist_ok=True)
     manual_alignments = load_manual_alignments(manual_alignments_path)
     manual_mappings = load_manual_mappings(manual_mappings_path)
-    overlap_overrides = load_overlap_overrides(overlap_overrides_path)
 
     fs_files = [f for f in os.listdir(fs_dir) if f.lower().endswith('.svg')]
     bms_files = [f for f in os.listdir(bms_dir) if f.lower().endswith('.svg')]
@@ -816,7 +770,7 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
 
         output_filename = os.path.join(output_dir, f"{fs_ident}.html")
         try:
-            export_data = build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident, overlap_overrides)
+            export_data = build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename, fs_ident)
             all_floor_mappings[fs_ident] = export_data
             successful_matches += len(bms_list)
             print(f"✅ Generated Interactive HTML: {output_filename}")
@@ -890,7 +844,6 @@ if __name__ == "__main__":
     
     parser = argparse.ArgumentParser(description="Unify FloorScope and BMS SVG floor plans.")
     parser.add_argument('--target_floor', default=None, help="Process a specific floor (e.g., US-MTV-47-1)")
-    parser.add_argument('--overlap_overrides', default=None, help="Path to overlap overrides XLSX")
     args = parser.parse_args()
 
     # Hardcoded core directories mapped dynamically from project_root
@@ -908,6 +861,5 @@ if __name__ == "__main__":
         output_dir=output_dir,
         target_floor=args.target_floor,
         manual_alignments_path=manual_alignments_file,
-        manual_mappings_path=manual_mappings_file,
-        overlap_overrides_path=args.overlap_overrides
+        manual_mappings_path=manual_mappings_file
     )

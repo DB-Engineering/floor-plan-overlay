@@ -191,7 +191,6 @@
         const buildingPrefix = "{building_prefix}";
         
         const bmsConfigs = {bms_configs_json};
-        const OVERLAP_OVERRIDES = {overlap_overrides_json};
         const fsDetails = {fs_details_json};
         
         const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
@@ -311,7 +310,7 @@
                 }
                 
                 if (mappedZones.length === 1 && mappedZones[0].id === "Not Served") {
-                    rows.push([spaceId, "Not Served", "N/A", floorVal, "100%", "N/A", details.space_class, details.area]);
+                    rows.push([spaceId, "Not Served", "N/A", floorVal, "N/A", "N/A", details.space_class, details.area]);
                 } else {
                     mappedZones.forEach(item => {
                         if (item.id && item.id !== "Not Served") {
@@ -717,19 +716,6 @@
                         let fsBBox = getBBox(poly[0]);
                         let mappedBmsZones = [];
 
-                        let rawInfo = el.getAttribute('data-info');
-                        let spaceClass = "n/a";
-                        if (rawInfo) {
-                            try {
-                                let infoObj = JSON.parse(rawInfo);
-                                if (infoObj["Space Class"]) spaceClass = infoObj["Space Class"].toLowerCase();
-                            } catch(e) {}
-                        }
-                        let threshold = OVERLAP_OVERRIDES[spaceClass];
-                        if (threshold === undefined) {
-                            threshold = OVERLAP_OVERRIDES['default'] !== undefined ? OVERLAP_OVERRIDES['default'] : 0.50;
-                        }
-
                         bmsData.forEach(bms => {
                             if (bms.area < 0.1) return;
                             if (!bboxesIntersect(fsBBox, bms.bbox)) return;
@@ -738,7 +724,8 @@
                                 let isect = polygonClipping.intersection([poly], [bms.poly]);
                                 let overlapArea = getMultipolygonArea(isect);
 
-                                if ((overlapArea / fsArea > threshold) || (overlapArea / bms.area > threshold)) {
+                                // Mapping is triggered by ANY overlap > 0
+                                if (overlapArea > 0) {
                                     mappedBmsZones.push({ id: bms.id, overlap: overlapArea, bms_area: bms.area, data_name: bms.data_name });
                                 }
                             } catch (e) {
@@ -751,11 +738,9 @@
                                 currentMapping[fsIdFull] = [];
                             }
                             
-                            let totalEquip = currentMapping[fsIdFull].length + mappedBmsZones.length;
-                            
                             mappedBmsZones.forEach(z => {
-                                let spacePctVal = (totalEquip === 1) ? "100%" : Math.round((z.overlap / fsArea) * 100) + "%";
-                                let zonePctVal = Math.round((z.overlap / z.bms_area) * 100) + "%";
+                                let spacePctVal = ((z.overlap / fsArea) * 100).toFixed(2) + "%";
+                                let zonePctVal = ((z.overlap / z.bms_area) * 100).toFixed(2) + "%";
                                 if (!currentMapping[fsIdFull].find(item => item.id === z.id)) {
                                     currentMapping[fsIdFull].push({ id: z.id, space_pct: spacePctVal, zone_pct: zonePctVal, data_name: z.data_name });
                                 }
@@ -765,7 +750,7 @@
                     
                     for (const fsId in currentMapping) {
                         if (!currentMapping[fsId] || currentMapping[fsId].length === 0) {
-                            currentMapping[fsId] = [{ id: "Not Served", space_pct: "100%", zone_pct: "N/A", data_name: "N/A" }];
+                            currentMapping[fsId] = [{ id: "Not Served", space_pct: "N/A", zone_pct: "N/A", data_name: "N/A" }];
                         }
                     }
                     
