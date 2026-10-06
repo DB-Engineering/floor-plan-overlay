@@ -460,17 +460,54 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_min_y = min(global_bms_min_y, bounds[2])
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
+        # --- HOLE PUNCHING LOGIC FOR NESTED ZONES ---
+        flattened_bms_polys = {}
+        accumulated_poly = Polygon()
+        
+        # Sort by area ascending so smaller zones punch holes in larger ones
+        sorted_bms_items = sorted(bms_rooms_aligned.items(), key=lambda item: item[1]['poly'].area)
+        
+        for rm_id, bms_item in sorted_bms_items:
+            poly = bms_item['poly']
+            if poly.is_empty:
+                flattened_bms_polys[rm_id] = poly
+                continue
+                
+            if not poly.is_valid:
+                poly = poly.buffer(0)
+                
+            if accumulated_poly.is_empty:
+                flattened_bms_polys[rm_id] = poly
+                accumulated_poly = poly
+            else:
+                try:
+                    punched_poly = poly.difference(accumulated_poly)
+                    flattened_bms_polys[rm_id] = punched_poly
+                    accumulated_poly = unary_union([accumulated_poly, poly])
+                    if not accumulated_poly.is_valid:
+                        accumulated_poly = accumulated_poly.buffer(0)
+                except Exception:
+                    flattened_bms_polys[rm_id] = poly
+        # ---------------------------------------------
+        
         for fs_id, fs_poly in fs_mirrored.items():
-            for rm_id, bms_item in bms_rooms_aligned.items():
-                bms_poly = bms_item['poly']
-                if fs_poly.intersects(bms_poly):
-                    overlap_area = fs_poly.intersection(bms_poly).area
-                    # Any overlap > 0 triggers a mapping
-                    if overlap_area > 0:
-                        master_mapping[fs_id][rm_id] = {
-                            "overlap": overlap_area,
-                            "bms_area": bms_poly.area
-                        }
+            if not fs_poly.is_valid: 
+                fs_poly = fs_poly.buffer(0)
+                
+            for rm_id, punched_poly in flattened_bms_polys.items():
+                if punched_poly.is_empty: continue
+                
+                if fs_poly.intersects(punched_poly):
+                    try:
+                        overlap_area = fs_poly.intersection(punched_poly).area
+                        # Any overlap > 0 triggers a mapping
+                        if overlap_area > 0:
+                            master_mapping[fs_id][rm_id] = {
+                                "overlap": overlap_area,
+                                "bms_area": punched_poly.area
+                            }
+                    except Exception:
+                        pass
                         
         svg_elements = []
         for rm_id, item in bms_rooms_raw.items():
@@ -489,28 +526,24 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
-        final_mapping[fs_id] = []
         if not zones:
-            final_mapping[fs_id].append({
-                "id": "Not Served", 
-                "data_name": "N/A", 
-                "space_pct": "N/A", 
-                "zone_pct": "N/A"
-            })
+            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}]
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
+            arr = []
             for rm_id, metrics in zones.items():
                 overlap_area = metrics["overlap"]
                 bms_area = metrics["bms_area"]
                 space_pct = (overlap_area / fs_area * 100) if fs_area > 0 else 0
                 zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
-                final_mapping[fs_id].append({
+                arr.append({
                     "id": rm_id, 
                     "data_name": bms_data_names.get(rm_id, "N/A"), 
                     "space_pct": f"{space_pct:.2f}%",
                     "zone_pct": f"{zone_pct:.2f}%"
                 })
-            final_mapping[fs_id].sort(key=lambda x: x["id"])
+            arr.sort(key=lambda x: x["id"])
+            final_mapping[fs_id] = arr
             
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)

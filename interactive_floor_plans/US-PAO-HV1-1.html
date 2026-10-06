@@ -3237,6 +3237,34 @@
                         });
                     });
 
+                    // --- HOLE PUNCHING LOGIC FOR NESTED ZONES ---
+                    bmsData.sort((a, b) => a.area - b.area);
+                    let accumulatedPoly = [];
+                    
+                    bmsData.forEach(bms => {
+                        let bmsMPoly = [bms.poly]; // Format as MultiPolygon for clipper
+                        if (bms.area < 0.1) {
+                            bms.effectivePoly = bmsMPoly;
+                            bms.effectiveArea = bms.area;
+                            return;
+                        }
+                        try {
+                            if (accumulatedPoly.length === 0) {
+                                bms.effectivePoly = bmsMPoly;
+                                accumulatedPoly = bmsMPoly;
+                            } else {
+                                bms.effectivePoly = polygonClipping.difference(bmsMPoly, accumulatedPoly);
+                                accumulatedPoly = polygonClipping.union(accumulatedPoly, bmsMPoly);
+                            }
+                            bms.effectiveArea = getMultipolygonArea(bms.effectivePoly);
+                        } catch (e) {
+                            console.warn("Hole punching failed for", bms.id, e);
+                            bms.effectivePoly = bmsMPoly;
+                            bms.effectiveArea = bms.area;
+                        }
+                    });
+                    // ---------------------------------------------
+
                     for (const fsId in currentMapping) {
                         if (currentMapping[fsId][0].id !== "Not Served") {
                             currentMapping[fsId] = currentMapping[fsId].filter(item => !allBmsIds.has(item.id));
@@ -3264,16 +3292,21 @@
                         let mappedBmsZones = [];
 
                         bmsData.forEach(bms => {
-                            if (bms.area < 0.1) return;
+                            if (bms.effectiveArea < 0.1) return;
                             if (!bboxesIntersect(fsBBox, bms.bbox)) return;
 
                             try {
-                                let isect = polygonClipping.intersection([poly], [bms.poly]);
+                                let isect = polygonClipping.intersection([poly], bms.effectivePoly);
                                 let overlapArea = getMultipolygonArea(isect);
 
-                                // Mapping is triggered by ANY overlap > 0
+                                // Map on ANY overlap > 0
                                 if (overlapArea > 0) {
-                                    mappedBmsZones.push({ id: bms.id, overlap: overlapArea, bms_area: bms.area, data_name: bms.data_name });
+                                    mappedBmsZones.push({ 
+                                        id: bms.id, 
+                                        overlap: overlapArea, 
+                                        bms_area: bms.effectiveArea, 
+                                        data_name: bms.data_name 
+                                    });
                                 }
                             } catch (e) {
                                 console.warn("Polygon Intersection failed for", fsIdFull, bms.id, e);
@@ -3289,7 +3322,12 @@
                                 let spacePctVal = ((z.overlap / fsArea) * 100).toFixed(2) + "%";
                                 let zonePctVal = ((z.overlap / z.bms_area) * 100).toFixed(2) + "%";
                                 if (!currentMapping[fsIdFull].find(item => item.id === z.id)) {
-                                    currentMapping[fsIdFull].push({ id: z.id, space_pct: spacePctVal, zone_pct: zonePctVal, data_name: z.data_name });
+                                    currentMapping[fsIdFull].push({ 
+                                        id: z.id, 
+                                        space_pct: spacePctVal, 
+                                        zone_pct: zonePctVal, 
+                                        data_name: z.data_name 
+                                    });
                                 }
                             });
                         }
