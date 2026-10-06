@@ -216,19 +216,6 @@
             applyAlignMode(activeMode);
         }
 
-        function getTransformMatrix(tx, ty, sx, sy, r, cx, cy, anchorX, anchorY) {
-            const svg = document.getElementById('map-svg');
-            let m = svg.createSVGMatrix();
-            m = m.translate(tx, -ty);
-            m = m.translate(anchorX, anchorY);
-            m = m.scaleNonUniform(sx, sy);
-            m = m.translate(-anchorX, -anchorY);
-            m = m.translate(cx, cy);
-            m = m.rotate(r);
-            m = m.translate(-cx, -cy);
-            return m;
-        }
-
         function switchMode() {
             if (activeMode) {
                 saveAlignment(true);
@@ -595,6 +582,18 @@
             return { minX, minY, maxX, maxY };
         }
 
+        function getMultipolygonBBox(multipoly) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            multipoly.forEach(poly => {
+                let b = getBBox(poly[0]);
+                if (b.minX < minX) minX = b.minX;
+                if (b.minY < minY) minY = b.minY;
+                if (b.maxX > maxX) maxX = b.maxX;
+                if (b.maxY > maxY) maxY = b.maxY;
+            });
+            return { minX, minY, maxX, maxY };
+        }
+
         function bboxesIntersect(b1, b2) {
             return !(b2.minX > b1.maxX || b2.maxX < b1.minX || b2.minY > b1.maxY || b2.maxY < b1.minY);
         }
@@ -609,13 +608,6 @@
                 }
             }
             return [ring];
-        }
-
-        function parsePoints(pointsStr) {
-            return pointsStr.trim().split(/\s+/).map(p => {
-                let coords = p.split(',');
-                return [parseFloat(coords[0]), parseFloat(coords[1])];
-            });
         }
 
         function regenerateMappings() {
@@ -659,8 +651,7 @@
                             let id = el.getAttribute('data-feature-id');
                             allBmsIds.add(id);
                             
-                            let originalPts = el.getAttribute('points');
-                            let coords = parsePoints(originalPts);
+                            let rings = JSON.parse(el.getAttribute('data-raw-rings'));
                             
                             let rawInfo = el.getAttribute('data-info');
                             let dataName = "N/A";
@@ -671,21 +662,23 @@
                                 } catch(e) {}
                             }
                             
-                            let transformedPts = coords.map(pt => {
-                                let svgPt = svgNode.createSVGPoint();
-                                svgPt.x = pt[0];
-                                svgPt.y = pt[1];
-                                let tPt = svgPt.matrixTransform(bmsCtm);
-                                return [tPt.x, tPt.y];
+                            let transformedRings = rings.map(ring => {
+                                return ring.map(pt => {
+                                    let svgPt = svgNode.createSVGPoint();
+                                    svgPt.x = pt[0];
+                                    svgPt.y = pt[1];
+                                    let tPt = svgPt.matrixTransform(bmsCtm);
+                                    return [tPt.x, tPt.y];
+                                });
                             });
 
-                            let poly = preparePolygon(transformedPts);
+                            let multiPoly = transformedRings.map(ring => preparePolygon(ring));
                             bmsData.push({
                                 id: id,
                                 data_name: dataName,
-                                poly: poly,
-                                area: getPolygonArea(poly),
-                                bbox: getBBox(poly[0])
+                                poly: multiPoly,
+                                area: getMultipolygonArea(multiPoly),
+                                bbox: getMultipolygonBBox(multiPoly)
                             });
                         });
                     });
@@ -695,24 +688,23 @@
                     let accumulatedPoly = [];
                     
                     bmsData.forEach(bms => {
-                        let bmsMPoly = [bms.poly]; // Format as MultiPolygon for clipper
                         if (bms.area < 0.1) {
-                            bms.effectivePoly = bmsMPoly;
+                            bms.effectivePoly = bms.poly;
                             bms.effectiveArea = bms.area;
                             return;
                         }
                         try {
                             if (accumulatedPoly.length === 0) {
-                                bms.effectivePoly = bmsMPoly;
-                                accumulatedPoly = bmsMPoly;
+                                bms.effectivePoly = bms.poly;
+                                accumulatedPoly = bms.poly;
                             } else {
-                                bms.effectivePoly = polygonClipping.difference(bmsMPoly, accumulatedPoly);
-                                accumulatedPoly = polygonClipping.union(accumulatedPoly, bmsMPoly);
+                                bms.effectivePoly = polygonClipping.difference(bms.poly, accumulatedPoly);
+                                accumulatedPoly = polygonClipping.union(accumulatedPoly, bms.poly);
                             }
                             bms.effectiveArea = getMultipolygonArea(bms.effectivePoly);
                         } catch (e) {
                             console.warn("Hole punching failed for", bms.id, e);
-                            bms.effectivePoly = bmsMPoly;
+                            bms.effectivePoly = bms.poly;
                             bms.effectiveArea = bms.area;
                         }
                     });
@@ -726,22 +718,23 @@
 
                     fsPolys.forEach(el => {
                         let fsIdFull = el.getAttribute('data-feature-id');
-                        let originalPts = el.getAttribute('points');
-                        let coords = parsePoints(originalPts);
+                        let rings = JSON.parse(el.getAttribute('data-raw-rings'));
                         
-                        let transformedPts = coords.map(pt => {
-                            let svgPt = svgNode.createSVGPoint();
-                            svgPt.x = pt[0];
-                            svgPt.y = pt[1];
-                            let tPt = svgPt.matrixTransform(fsCtm);
-                            return [tPt.x, tPt.y];
+                        let transformedRings = rings.map(ring => {
+                            return ring.map(pt => {
+                                let svgPt = svgNode.createSVGPoint();
+                                svgPt.x = pt[0];
+                                svgPt.y = pt[1];
+                                let tPt = svgPt.matrixTransform(fsCtm);
+                                return [tPt.x, tPt.y];
+                            });
                         });
 
-                        let poly = preparePolygon(transformedPts);
-                        let fsArea = getPolygonArea(poly);
+                        let multiPoly = transformedRings.map(ring => preparePolygon(ring));
+                        let fsArea = getMultipolygonArea(multiPoly);
                         if (fsArea < 0.1) return;
                         
-                        let fsBBox = getBBox(poly[0]);
+                        let fsBBox = getMultipolygonBBox(multiPoly);
                         let mappedBmsZones = [];
 
                         bmsData.forEach(bms => {
@@ -749,7 +742,7 @@
                             if (!bboxesIntersect(fsBBox, bms.bbox)) return;
 
                             try {
-                                let isect = polygonClipping.intersection([poly], bms.effectivePoly);
+                                let isect = polygonClipping.intersection(multiPoly, bms.effectivePoly);
                                 let overlapArea = getMultipolygonArea(isect);
 
                                 // Map on ANY overlap > 0

@@ -395,24 +395,37 @@ def align_floor_plans(fs_rooms, bms_rooms, manual_transform=None):
 
     return fs_mirrored, get_bounds(bms_polys_dict), bms_rooms, None
 
-def format_svg_polygon(geom, class_name, feature_id, label, data_dict, text_color):
-    if geom.is_empty: return ""
+def format_svg_feature(visual_geom, math_geom, class_name, feature_id, label, data_dict, text_color):
+    if visual_geom.is_empty: return ""
     
-    cx, cy = geom.centroid.x, geom.centroid.y
+    # We use the un-punched math geometry for the centroid, so the text label 
+    # doesn't drift off-center when a hole is punched out of the room
+    cx, cy = math_geom.centroid.x, math_geom.centroid.y
     data_dict['_cx'] = cx
     data_dict['_cy'] = cy
     info_json = html.escape(json.dumps(data_dict))
     
-    geoms = geom.geoms if geom.geom_type == 'MultiPolygon' else [geom]
+    v_geoms = visual_geom.geoms if visual_geom.geom_type in ['MultiPolygon', 'GeometryCollection'] else [visual_geom]
+    v_geoms = [g for g in v_geoms if g.geom_type == 'Polygon']
+    
+    path_parts = []
+    for p in v_geoms:
+        ext = list(p.exterior.coords)
+        path_parts.append("M " + " L ".join([f"{x},{y}" for x, y in ext]) + " Z")
+        for interior in p.interiors:
+            int_coords = list(interior.coords)
+            path_parts.append("M " + " L ".join([f"{x},{y}" for x, y in int_coords]) + " Z")
+    d_str = " ".join(path_parts)
+    
+    m_geoms = math_geom.geoms if math_geom.geom_type in ['MultiPolygon', 'GeometryCollection'] else [math_geom]
+    m_geoms = [g for g in m_geoms if g.geom_type == 'Polygon']
+    rings = []
+    for p in m_geoms:
+        rings.append([[float(x), float(y)] for x, y in p.exterior.coords])
+    raw_rings_json = html.escape(json.dumps(rings))
     
     elements = ["<g>"]
-    for i, p in enumerate(geoms):
-        if p.is_empty: continue
-        points_str = " ".join([f"{x},{y}" for x, y in p.exterior.coords])
-        dom_id = f"{class_name}-{feature_id}-{i}"
-        
-        elements.append(f'<polygon id="{dom_id}" data-feature-id="{feature_id}" points="{points_str}" class="{class_name}" data-info="{info_json}"></polygon>')
-        
+    elements.append(f'<path id="{class_name}-{feature_id}" data-feature-id="{feature_id}" class="{class_name}" d="{d_str}" data-raw-rings="{raw_rings_json}" data-info="{info_json}" fill-rule="evenodd"></path>')
     elements.append(f'<text x="{cx}" y="{cy}" fill="{text_color}" data-cx="{cx}" data-cy="{cy}">{label}</text>')
     elements.append("</g>")
     
@@ -460,11 +473,11 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_min_y = min(global_bms_min_y, bounds[2])
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
-        # --- HOLE PUNCHING LOGIC FOR NESTED ZONES ---
+        # --- NATIVE HOLE PUNCHING (MATH - ALIGNED) ---
+        # We punch holes in the aligned polygons to calculate accurate physical overlaps
         flattened_bms_polys = {}
         accumulated_poly = Polygon()
         
-        # Sort by area ascending so smaller zones punch holes in larger ones
         sorted_bms_items = sorted(bms_rooms_aligned.items(), key=lambda item: item[1]['poly'].area)
         
         for rm_id, bms_item in sorted_bms_items:
@@ -488,7 +501,38 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                         accumulated_poly = accumulated_poly.buffer(0)
                 except Exception:
                     flattened_bms_polys[rm_id] = poly
-        # ---------------------------------------------
+                    
+        # --- NATIVE HOLE PUNCHING (VISUALS - RAW) ---
+        # We punch holes in the raw polygons for the SVG, because the HTML UI applies 
+        # the transformation matrix dynamically to the wrapper <g> tag. 
+        # If we used the aligned polygons here, they would be double-transformed!
+        visual_bms_polys = {}
+        accumulated_raw_poly = Polygon()
+        
+        sorted_raw_items = sorted(bms_rooms_raw.items(), key=lambda item: item[1]['poly'].area)
+        
+        for rm_id, bms_item in sorted_raw_items:
+            poly = bms_item['poly']
+            if poly.is_empty:
+                visual_bms_polys[rm_id] = poly
+                continue
+                
+            if not poly.is_valid:
+                poly = poly.buffer(0)
+                
+            if accumulated_raw_poly.is_empty:
+                visual_bms_polys[rm_id] = poly
+                accumulated_raw_poly = poly
+            else:
+                try:
+                    punched_raw = poly.difference(accumulated_raw_poly)
+                    visual_bms_polys[rm_id] = punched_raw
+                    accumulated_raw_poly = unary_union([accumulated_raw_poly, poly])
+                    if not accumulated_raw_poly.is_valid:
+                        accumulated_raw_poly = accumulated_raw_poly.buffer(0)
+                except Exception:
+                    visual_bms_polys[rm_id] = poly
+        # -----------------------------
         
         for fs_id, fs_poly in fs_mirrored.items():
             if not fs_poly.is_valid: 
@@ -512,7 +556,8 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         svg_elements = []
         for rm_id, item in bms_rooms_raw.items():
             label = rm_id.split('_')[-1]
-            svg_elements.append(format_svg_polygon(item['poly'], "bms-poly", rm_id, label, item['data'], "#000080"))
+            punched_visual_geom = visual_bms_polys.get(rm_id, item['poly'])
+            svg_elements.append(format_svg_feature(punched_visual_geom, item['poly'], "bms-poly", rm_id, label, item['data'], "#000080"))
             
         bms_svg_groups.append(f'<g id="bms-layer-{bms_id}" class="bms-layer-group" style="display:none;">\n' + "\n".join(svg_elements) + '\n</g>')
         
@@ -526,24 +571,28 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
+        final_mapping[fs_id] = []
         if not zones:
-            final_mapping[fs_id] = [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}]
+            final_mapping[fs_id].append({
+                "id": "Not Served", 
+                "data_name": "N/A", 
+                "space_pct": "N/A", 
+                "zone_pct": "N/A"
+            })
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
-            arr = []
             for rm_id, metrics in zones.items():
                 overlap_area = metrics["overlap"]
                 bms_area = metrics["bms_area"]
                 space_pct = (overlap_area / fs_area * 100) if fs_area > 0 else 0
                 zone_pct = (overlap_area / bms_area * 100) if bms_area > 0 else 0
-                arr.append({
+                final_mapping[fs_id].append({
                     "id": rm_id, 
                     "data_name": bms_data_names.get(rm_id, "N/A"), 
                     "space_pct": f"{space_pct:.2f}%",
                     "zone_pct": f"{zone_pct:.2f}%"
                 })
-            arr.sort(key=lambda x: x["id"])
-            final_mapping[fs_id] = arr
+            final_mapping[fs_id].sort(key=lambda x: x["id"])
             
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
@@ -559,11 +608,12 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     all_fs_pts_list = []
     for fs_id, item in render_fs_rooms.items():
         label = fs_id.split('-')[-1]
-        fs_svg_elements.append(format_svg_polygon(item['poly'], "fs-poly", fs_id, label, item['data'], "#8b0000"))
+        fs_svg_elements.append(format_svg_feature(item['poly'], item['poly'], "fs-poly", fs_id, label, item['data'], "#8b0000"))
         if not item['poly'].is_empty:
             geoms_to_check = item['poly'].geoms if item['poly'].geom_type == 'MultiPolygon' else [item['poly']]
             for p in geoms_to_check:
-                all_fs_pts_list.extend([[pt[0], pt[1]] for pt in p.exterior.coords])
+                if p.geom_type == 'Polygon' and not p.is_empty:
+                    all_fs_pts_list.extend([[pt[0], pt[1]] for pt in p.exterior.coords])
             
     fs_all_pts_json = json.dumps(all_fs_pts_list)
     
@@ -784,7 +834,7 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
             for item in bms_rooms.values():
                 geoms_to_check = item['poly'].geoms if item['poly'].geom_type == 'MultiPolygon' else [item['poly']]
                 for p in geoms_to_check:
-                    if not p.is_empty:
+                    if p.geom_type == 'Polygon' and not p.is_empty:
                         raw_pts.extend([[pt[0], pt[1]] for pt in p.exterior.coords])
             
             raw_bounds = get_bounds(bms_rooms)
