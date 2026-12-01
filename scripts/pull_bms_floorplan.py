@@ -30,10 +30,12 @@ ALLOWED_SERVERS = [
 # Keywords used to identify if an 'area.gif' node is actually a floor
 FLOOR_KEYWORDS = ["floor", "roof", "basement", "pad", "level", "mezzanine", "penthouse"]
 
+
 def is_floor_node(node_name):
     """Returns True if the node's text implies it is a floor rather than a building."""
     name_lower = node_name.lower()
     return any(kw in name_lower for kw in FLOOR_KEYWORDS)
+
 
 def get_base_url(url):
     """Extracts the base URL (scheme + netloc) to track visited servers."""
@@ -41,6 +43,113 @@ def get_base_url(url):
         return ""
     parsed = urlparse(url)
     return f"{parsed.scheme}://{parsed.netloc}".lower()
+
+
+def load_manual_mappings(mappings_path):
+    """
+    Loads building-specific SVG filename mappings from manual_mappings.xlsx.
+    Each non-'Sheet1' tab is treated as a building prefix (e.g., 'US-MTV-CE')
+    with 'original_name' and 'save_name' columns.
+
+    Returns:
+        dict[str, dict[str, str]]: {building_prefix: {original_name: save_name}}
+    """
+    mappings = {}
+
+    if not os.path.exists(mappings_path):
+        print(f"Warning: Manual mappings file not found at '{mappings_path}'. Proceeding without manual mappings.")
+        return mappings
+
+    try:
+        import openpyxl
+    except ImportError:
+        print("Warning: 'openpyxl' is not installed. Cannot load manual_mappings.xlsx; proceeding without manual mappings.")
+        return mappings
+
+    wb = None
+    try:
+        wb = openpyxl.load_workbook(mappings_path, read_only=True, data_only=True)
+        for sheet_name in wb.sheetnames:
+            clean_sheet_name = sheet_name.strip()
+            if clean_sheet_name.lower() == "sheet1":
+                continue
+
+            ws = wb[sheet_name]
+            rows = ws.iter_rows(values_only=True)
+            header = next(rows, None)
+            if not header:
+                continue
+
+            header_map = {
+                str(col).strip().lower(): idx
+                for idx, col in enumerate(header)
+                if col is not None
+            }
+            orig_idx = header_map.get("original_name", 0)
+            save_idx = header_map.get("save_name", 1)
+
+            sheet_mappings = {}
+            for row in rows:
+                if not row or max(orig_idx, save_idx) >= len(row):
+                    continue
+                orig_val = row[orig_idx]
+                save_val = row[save_idx]
+                if orig_val is None or save_val is None:
+                    continue
+
+                orig_name = str(orig_val).strip()
+                save_name = str(save_val).strip()
+                if not orig_name or not save_name:
+                    continue
+
+                sheet_mappings[orig_name] = save_name
+
+            if sheet_mappings:
+                mappings[clean_sheet_name] = sheet_mappings
+
+        total_rules = sum(len(v) for v in mappings.values())
+        print(f"Loaded {total_rules} manual mapping(s) across {len(mappings)} building tab(s) from '{mappings_path}'.")
+    except Exception as e:
+        print(f"Warning: Failed to read manual mappings from '{mappings_path}': {e}")
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:
+                pass
+
+    return mappings
+
+
+def resolve_mapped_filename(safe_building, final_full_name, manual_mappings):
+    """
+    If safe_building (or the filename prefix) matches a non-Sheet1 tab in
+    manual_mappings, returns the mapped save_name for the SVG. Otherwise
+    returns the original '{final_full_name}.svg'.
+    """
+    original_filename = f"{final_full_name}.svg"
+    if not manual_mappings:
+        return original_filename, False
+
+    matched_sheet = manual_mappings.get(safe_building)
+    if matched_sheet is None:
+        for prefix, sheet_map in manual_mappings.items():
+            if original_filename.startswith(f"{prefix}-"):
+                matched_sheet = sheet_map
+                break
+
+    if matched_sheet is None:
+        return original_filename, False
+
+    mapped_name = matched_sheet.get(original_filename) or matched_sheet.get(final_full_name)
+    if not mapped_name:
+        return original_filename, False
+
+    if not mapped_name.lower().endswith(".svg"):
+        mapped_name = f"{mapped_name}.svg"
+
+    return mapped_name, True
+
 
 def attach_to_bms_page(playwright):
     """Attach to the existing BMS tab in Chrome via CDP."""
@@ -73,7 +182,7 @@ def attach_to_bms_page(playwright):
     return browser, context, page
 
 
-def generate_svg_for_floor(action_frame, path_list, output_dir, stats, svg_generated_floors):
+def generate_svg_for_floor(action_frame, path_list, output_dir, stats, svg_generated_floors, manual_mappings=None):
     """Handles the core logic of evaluating the DOM, building the SVG, and saving."""
     frame_body = action_frame.locator("body")
     
@@ -301,13 +410,22 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, svg_gener
         clean_raw_floor = re.sub(r'_+', '_', clean_raw_floor).strip('_')
         
         final_full_name = f"{safe_building}-{clean_raw_floor}"
-        file_path = os.path.join(output_dir, f"{final_full_name}.svg")
         
         # Prevent SVG generation if the floor is evaluated as a roof
         if 'roof' in clean_raw_floor.lower() or clean_raw_floor == 'R':
             print(f" -> Identified as a roof. Skipping SVG generation for: {final_full_name}")
             stats["roofs_skipped"] += 1
         else:
+            save_filename, was_remapped = resolve_mapped_filename(
+                safe_building=safe_building,
+                final_full_name=final_full_name,
+                manual_mappings=manual_mappings,
+            )
+            if was_remapped:
+                print(f" -> Applying manual mapping: {final_full_name}.svg -> {save_filename}")
+                stats["manually_remapped"] = stats.get("manually_remapped", 0) + 1
+
+            file_path = os.path.join(output_dir, save_filename)
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(svg_content)
                     
@@ -318,7 +436,7 @@ def generate_svg_for_floor(action_frame, path_list, output_dir, stats, svg_gener
             svg_generated_floors.add(os.path.basename(file_path))
 
 
-def process_single_server(page, output_dir, server_prefix, stats, svg_generated_floors):
+def process_single_server(page, output_dir, server_prefix, stats, svg_generated_floors, manual_mappings=None):
     """Encapsulates the floor traversal and SVG generation for a single BMS server."""
     try:
         page.wait_for_selector("#navTableFrame", timeout=15000)
@@ -406,7 +524,8 @@ def process_single_server(page, output_dir, server_prefix, stats, svg_generated_
                     path_list=target_to_scrape['path'],
                     output_dir=output_dir,
                     stats=stats,
-                    svg_generated_floors=svg_generated_floors
+                    svg_generated_floors=svg_generated_floors,
+                    manual_mappings=manual_mappings,
                 )
 
             except Exception as e:
@@ -458,6 +577,9 @@ def main():
     # Calculate absolute paths based on this script's location
     script_dir = os.path.dirname(os.path.abspath(__file__))
     output_dir = os.path.abspath(os.path.join(script_dir, "..", "bms_svgs"))
+    mappings_path = os.path.abspath(os.path.join(script_dir, "..", "resource_files", "manual_mappings.xlsx"))
+
+    manual_mappings = load_manual_mappings(mappings_path)
     
     # Wipe the directory clean on a full crawl to prevent mixing old and new data
     if not single_floor_pull and os.path.exists(output_dir):
@@ -469,6 +591,7 @@ def main():
     global_stats = {
         "total_floors_analyzed": 0,
         "successful_extractions": 0,
+        "manually_remapped": 0,
         "roofs_skipped": 0,
         "empty_or_no_polygons": 0,
         "errors": 0
@@ -524,7 +647,8 @@ def main():
                     path_list=path_list,
                     output_dir=output_dir,
                     stats=global_stats,
-                    svg_generated_floors=svg_generated_floors
+                    svg_generated_floors=svg_generated_floors,
+                    manual_mappings=manual_mappings,
                 )
                 print("\nSingle floor pull complete.")
                 
@@ -542,7 +666,14 @@ def main():
                     print(f"Crawling Server: {current_base_url or 'Unknown'}")
                     print(f"{'='*60}")
                     
-                    process_single_server(page, output_dir, server_prefix, global_stats, svg_generated_floors)
+                    process_single_server(
+                        page,
+                        output_dir,
+                        server_prefix,
+                        global_stats,
+                        svg_generated_floors,
+                        manual_mappings=manual_mappings,
+                    )
                     
                     print(f"\nFinished crawling server: {current_base_url}")
                     
@@ -648,6 +779,7 @@ def main():
             print(f"Authorized Servers Crawled: {len(actual_crawled_servers)} / {len(allowed_server_bases)}")
         print(f"Total Floors Analyzed:      {global_stats['total_floors_analyzed']}")
         print(f"Successful SVG Extractions: {global_stats['successful_extractions']}")
+        print(f"Manually Remapped SVGs:     {global_stats['manually_remapped']}")
         print(f"Roofs Skipped (No SVG):     {global_stats['roofs_skipped']}")
         print(f"Floors w/ No Polygons:      {global_stats['empty_or_no_polygons']}")
         print(f"Errors Encountered:         {global_stats['errors']}")

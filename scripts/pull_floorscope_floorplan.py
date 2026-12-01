@@ -7,6 +7,44 @@ import re
 import pandas as pd
 
 FLOORSCOPE_URL_SUBSTRING = "floorscope"
+FLOORSCOPE_BASE_URL = "https://floorscope.corp.google.com"
+FLOORSCOPE_HOST = "floorscope.corp.google.com"
+FAILED_FLOORS_FILENAME = "failed_floors.txt"
+
+
+def get_svg_filename(floor_name):
+    """Build a consistent, sanitized .svg filename for a floor name."""
+    safe_floor_name = floor_name.replace("/", "-").replace(" ", "_")
+    # Defensive check: Strip .svg if it already exists so we don't end up with .svg.svg
+    safe_floor_name = re.sub(r'\.svg$', '', safe_floor_name, flags=re.IGNORECASE)
+    return f"{safe_floor_name}.svg"
+
+
+def reset_page_state(page):
+    """Abort any in-flight navigation so a timed-out floor cannot interrupt the next one."""
+    try:
+        page.evaluate("window.stop()")
+    except Exception:
+        pass
+    try:
+        page.goto("about:blank", wait_until="domcontentloaded", timeout=5000)
+    except Exception:
+        pass
+
+
+def save_failed_floors(summary_data, failed_floors_path):
+    """Save any remaining failed floors to disk for one-command retries, or clear if all succeeded."""
+    still_failed = [s["floor_name"] for s in summary_data if s["status"] != "success"]
+
+    if still_failed:
+        with open(failed_floors_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(still_failed) + "\n")
+        print(f"Saved {len(still_failed)} remaining failed floor(s) to: {failed_floors_path}")
+        print("Re-run with --retry_failed to retry only those floors.")
+    elif os.path.exists(failed_floors_path):
+        os.remove(failed_floors_path)
+        print(f"All floors succeeded — removed {failed_floors_path}.")
+
 
 def attach_to_floorscope_page(playwright):
     """Attach to the existing Floorscope tab in Chrome via CDP."""
@@ -139,12 +177,7 @@ def extract_and_save_svg(page, floor_name, output_dir, target_selector, stats):
         svg_content = re.sub(r'<!---->', '', svg_content)
 
         # Save directly as an SVG file using the floor name
-        safe_floor_name = floor_name.replace("/", "-").replace(" ", "_")
-        
-        # Defensive check: Strip .svg if it already exists so we don't end up with .svg.svg
-        safe_floor_name = re.sub(r'\.svg$', '', safe_floor_name, flags=re.IGNORECASE)
-        
-        file_name = f"{safe_floor_name}.svg"
+        file_name = get_svg_filename(floor_name)
         file_path = os.path.join(output_dir, file_name)
         
         with open(file_path, "w", encoding="utf-8") as f:
@@ -162,7 +195,7 @@ def extract_and_save_svg(page, floor_name, output_dir, target_selector, stats):
 
 def process_floor(page, floor_name, output_dir, current_idx=None, total_floors=None):
     """Navigates directly to the floor URL, extracts SVG, and returns stats."""
-    url = f"https://floorscope.googleplex.com/{floor_name}"
+    url = f"{FLOORSCOPE_BASE_URL}/{floor_name}"
     
     # Format the progress indicator if provided
     progress_str = f" ({current_idx}/{total_floors})" if current_idx and total_floors else ""
@@ -176,13 +209,12 @@ def process_floor(page, floor_name, output_dir, current_idx=None, total_floors=N
     }
 
     try:
-        # Navigate directly to the floor URL
-        page.goto(url, timeout=30000)
-        page.wait_for_load_state("domcontentloaded", timeout=15000)
-        page.wait_for_load_state("networkidle", timeout=15000)
+        # Navigate directly to the floor URL without blocking on SPA background network traffic
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
     except Exception as e:
-        logging.warning("[%s] Page stabilization/load incomplete: %s", floor_name, str(e))
+        logging.warning("[%s] Page navigation incomplete: %s", floor_name, str(e))
         print(f" -> Warning during load: {str(e)}")
+        reset_page_state(page)
         stats["status"] = "failed_load"
         stats["error_msg"] = str(e)
         return stats
@@ -191,9 +223,10 @@ def process_floor(page, floor_name, output_dir, current_idx=None, total_floors=N
     
     # Check if the map loaded
     try:
-        page.wait_for_selector(target_selector, state="attached", timeout=15000)
+        page.wait_for_selector(target_selector, state="attached", timeout=20000)
     except Exception as e:
         print(f" -> Main floor plan SVG canvas not found for {floor_name} within timeout. Skipping.")
+        reset_page_state(page)
         stats["status"] = "no_floor_data"
         stats["error_msg"] = "Main floor plan SVG canvas not found."
         return stats
@@ -262,6 +295,7 @@ def main():
     script_dir = os.path.dirname(os.path.abspath(__file__))
     mappings_file_path = os.path.abspath(os.path.join(script_dir, "..", "resource_files", "manual_mappings.xlsx"))
     output_dir = os.path.abspath(os.path.join(script_dir, "..", "floorscope_svgs"))
+    failed_floors_path = os.path.join(output_dir, FAILED_FLOORS_FILENAME)
 
     parser = argparse.ArgumentParser(description="Extract Floor Plans from Floorscope based on an Excel list.")
     parser.add_argument(
@@ -271,11 +305,35 @@ def main():
         default="false",
         help="Set to 'true' to extract the SVG from the currently open tab without navigating or reading spreadsheets."
     )
+    parser.add_argument(
+        "--retry_failed",
+        action="store_true",
+        help=f"Retry only the floors that failed in the previous run (reads {FAILED_FLOORS_FILENAME} without wiping existing SVGs)."
+    )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Read manual_mappings.xlsx and only process floors that do not already have a saved .svg in the output folder."
+    )
     
     args = parser.parse_args()
 
-    # Enforce mapping file existence if not running in single pull mode
-    if args.single_floor_pull.lower() != 'true' and not os.path.exists(mappings_file_path):
+    is_single_pull = args.single_floor_pull.lower() == "true"
+    active_modes = [
+        name for name, active in [
+            ("--single_floor_pull true", is_single_pull),
+            ("--retry_failed", args.retry_failed),
+            ("--resume", args.resume),
+        ] if active
+    ]
+    if len(active_modes) > 1:
+        parser.error(f"Cannot combine multiple run modes: {', '.join(active_modes)}")
+
+    preserve_existing = bool(active_modes)
+    needs_spreadsheet = not (is_single_pull or args.retry_failed)
+
+    # Enforce mapping file existence when spreadsheet mode is used
+    if needs_spreadsheet and not os.path.exists(mappings_file_path):
         parser.error(f"Required mapping file not found at: {mappings_file_path}")
 
     # Setup Logging
@@ -284,20 +342,30 @@ def main():
         format="%(asctime)s [%(levelname)s] %(message)s"
     )
 
-    # Completely remove the old output directory if it exists to avoid mixing data
-    # (Skip this if we are just pulling a single floor, so we don't wipe existing data)
-    if args.single_floor_pull.lower() != 'true':
+    # Completely remove the old output directory only on a fresh full run
+    if not preserve_existing:
         if os.path.exists(output_dir):
             print(f"Clearing old data from {output_dir}...")
             shutil.rmtree(output_dir)
         
-    # Recreate a fresh, empty directory (or ensure it exists for single pulls)
+    # Recreate a fresh, empty directory (or ensure it exists for single/retry/resume runs)
     os.makedirs(output_dir, exist_ok=True)
 
     floors_to_process = []
 
-    # Skip spreadsheet parsing completely if running a single pull
-    if args.single_floor_pull.lower() != 'true':
+    if args.retry_failed:
+        if not os.path.exists(failed_floors_path):
+            print(f"No failed floors log found at: {failed_floors_path}")
+            print("Run with --resume to pull any missing SVGs from the mapping file.")
+            return
+        with open(failed_floors_path, "r", encoding="utf-8") as f:
+            floors_to_process = list(dict.fromkeys(line.strip() for line in f if line.strip()))
+        if not floors_to_process:
+            print(f"{failed_floors_path} is empty — no failed floors to retry.")
+            return
+        print(f"Loaded {len(floors_to_process)} failed floor(s) to retry from {failed_floors_path}.")
+
+    elif needs_spreadsheet:
         try:
             df = pd.read_excel(mappings_file_path)
             
@@ -316,8 +384,20 @@ def main():
             # Filter out dashes, blanks, and blacklists directly inside floorscope_mapping
             invalid_mappings = ['-', 'blacklist', 'tbd', 'nan', 'none', '']
             floors_to_process = [m for m in raw_mappings if m.lower() not in invalid_mappings]
-            
-            print(f"Found {len(floors_to_process)} unique floors to process from the mapping file.")
+
+            if args.resume:
+                existing_count = len(floors_to_process)
+                floors_to_process = [
+                    m for m in floors_to_process
+                    if not os.path.exists(os.path.join(output_dir, get_svg_filename(m)))
+                ]
+                skipped_count = existing_count - len(floors_to_process)
+                print(f"Resume mode: skipping {skipped_count} already-extracted floor(s); {len(floors_to_process)} remaining.")
+                if not floors_to_process:
+                    print("All floors from the mapping file already have saved SVGs.")
+                    return
+            else:
+                print(f"Found {len(floors_to_process)} unique floors to process from the mapping file.")
             
         except ValueError as ve:
             print(f"Error reading Excel file: {str(ve)}")
@@ -341,7 +421,7 @@ def main():
             print(f"Successfully attached to Chrome.")
 
             # --- SINGLE FLOOR PULL MODE ---
-            if args.single_floor_pull.lower() == 'true':
+            if is_single_pull:
                 print(f"\n{'='*60}")
                 print(f" SINGLE FLOOR PULL MODE ")
                 print(f"{'='*60}")
@@ -351,7 +431,7 @@ def main():
                 # Get the last segment of the URL and strip out hashes/queries
                 floor_name_from_url = current_url.rstrip('/').split('/')[-1].split('#')[0].split('?')[0]
                 
-                if not floor_name_from_url or floor_name_from_url == "floorscope.googleplex.com":
+                if not floor_name_from_url or floor_name_from_url == FLOORSCOPE_HOST:
                     floor_name_from_url = "manual_extract"
                     
                 print(f"Current URL: {current_url}")
@@ -376,7 +456,7 @@ def main():
                     
                 return # End the script after a single pull
 
-            # --- BATCH SPREADSHEET PULL MODE ---
+            # --- BATCH / RETRY / RESUME PULL MODE ---
             total_floors = len(floors_to_process)
             for i, target_f_name in enumerate(floors_to_process, 1):
                 # Standard processing
@@ -404,8 +484,9 @@ def main():
                             execution_summary[idx] = retry_stats
                             break
 
-            # Print the final summary report
+            # Print the final summary report and save any remaining failures for next run
             print_summary(execution_summary)
+            save_failed_floors(execution_summary, failed_floors_path)
 
     except Exception as e:
         logging.critical("Fatal uncaught exception in main(): %s", str(e))

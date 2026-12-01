@@ -398,8 +398,6 @@ def align_floor_plans(fs_rooms, bms_rooms, manual_transform=None):
 def format_svg_feature(visual_geom, math_geom, class_name, feature_id, label, data_dict, text_color):
     if visual_geom.is_empty: return ""
     
-    # We use the un-punched math geometry for the centroid, so the text label 
-    # doesn't drift off-center when a hole is punched out of the room
     cx, cy = math_geom.centroid.x, math_geom.centroid.y
     data_dict['_cx'] = cx
     data_dict['_cy'] = cy
@@ -474,7 +472,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
         # --- NATIVE HOLE PUNCHING (MATH - ALIGNED) ---
-        # We punch holes in the aligned polygons to calculate accurate physical overlaps
         flattened_bms_polys = {}
         accumulated_poly = Polygon()
         
@@ -503,9 +500,6 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                     flattened_bms_polys[rm_id] = poly
                     
         # --- NATIVE HOLE PUNCHING (VISUALS - RAW) ---
-        # We punch holes in the raw polygons for the SVG, because the HTML UI applies 
-        # the transformation matrix dynamically to the wrapper <g> tag. 
-        # If we used the aligned polygons here, they would be double-transformed!
         visual_bms_polys = {}
         accumulated_raw_poly = Polygon()
         
@@ -876,18 +870,6 @@ def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_a
         "    if (dlAlignBtn) {\n"
         "        dlAlignBtn.addEventListener('click', function() {\n"
         "            if (typeof downloadXLSX === 'function') downloadXLSX();\n"
-        "        });\n"
-        "    }\n"
-        "    const dlMapBtn = document.getElementById('download-mappings-btn');\n"
-        "    if (dlMapBtn) {\n"
-        "        dlMapBtn.addEventListener('click', function() {\n"
-        "            if (typeof requestMasterMappingsDownload === 'function') requestMasterMappingsDownload();\n"
-        "        });\n"
-        "    }\n"
-        "    const exportBtn = document.getElementById('btn-export-table');\n"
-        "    if (exportBtn) {\n"
-        "        exportBtn.addEventListener('click', function() {\n"
-        "            if (typeof exportTableXLSX === 'function') exportTableXLSX();\n"
         "        });\n"
         "    }\n"
         "});\n"
