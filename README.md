@@ -151,3 +151,9 @@ python3 scripts/<script_name>.py
 **Outputs (Saved to `../resource_files/`):**
 
 - `carson_asset_report_<YYYYMMDD_HHMMSS>.xlsx`: A timestamped Excel report updated after each batch with two tabs: `Successful Assets` (carried-over and newly created connections) and `Failed Assets` (skipped `NULL` rows and errors with full error messages).
+
+### Step 8: Push new mappings to external viewer
+
+Upload the `interactive_floor_plans` file to this [directory](https://x20.corp.google.com/teams/000-db-engineering)
+
+View the public-facing site [here](https://000-db-engineering.teams.x20web.corp.google.com/interactive_floor_plans/viewer.html)
