@@ -129,7 +129,7 @@ In order to propagate this data to Carson, CLI commands must be run on the cloud
 - Run this [script](https://plx.corp.google.com/scripts2/script_37._12a654_1197_4e9e_98a1_b8077ec8dd63) to generate a .CSV file containing the information needed to run the CLI commands on your cloudtop.
 - Once the query is finished, download the results and move the file to the cloudtop.
 
-### Step 7: Run CLI Commands
+### Step 7: Run Carson CLI Commands
 
 Reads the exported CSV from Step 6 and executes parallel `stubby` CLI calls on your Cloudtop to create `CONTAINS` asset-to-space connections in Carson (`blade:rews-physical-asset-service-prod`).
 
@@ -154,6 +154,6 @@ python3 scripts/<script_name>.py
 
 ### Step 8: Push new mappings to external viewer
 
-Upload the `interactive_floor_plans` file to this [directory](https://x20.corp.google.com/teams/000-db-engineering)
+Upload the `interactive_floor_plans` directory to this [site](https://x20.corp.google.com/teams/000-db-engineering)
 
 View the public-facing site [here](https://000-db-engineering.teams.x20web.corp.google.com/interactive_floor_plans/viewer.html)
