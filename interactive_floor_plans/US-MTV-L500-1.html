@@ -35,17 +35,33 @@
         
         #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
         #svg-container:active { cursor: grabbing; }
-        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
-        .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding: 20px 20px 50px 20px; }
+        .table-toolbar { width: 100%; max-width: 1200px; margin: 0 auto 10px auto; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #555; }
+        .btn-clear-filters { padding: 5px 12px; background: #fff; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; display: none; transition: background 0.15s; }
+        .btn-clear-filters:hover { background: #e8e8e8; }
+        .data-table { width: 100%; max-width: 1200px; margin: 0 auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
         .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
-        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); vertical-align: top; }
+        .th-title { display: block; margin-bottom: 6px; }
+        .filter-input-wrap { position: relative; display: flex; align-items: center; }
+        .table-filter-input { width: 100%; padding: 6px 26px 6px 8px; border: 1px solid #bbb; border-radius: 4px; font-family: sans-serif; font-size: 12px; text-transform: none; letter-spacing: normal; box-sizing: border-box; background: #fff; color: #222; }
+        .table-filter-input:focus { outline: none; border-color: #0066ff; box-shadow: 0 0 0 2px rgba(0, 102, 255, 0.15); }
+        .filter-clear-x { position: absolute; right: 6px; background: none; border: none; color: #888; font-size: 14px; line-height: 1; cursor: pointer; padding: 2px 4px; display: none; }
+        .filter-clear-x:hover { color: #222; }
         .data-table tr:hover { background: #f1f1f1; }
         .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
         .data-table a:hover { text-decoration: underline; }
-        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
-        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+        .no-results-row td { text-align: center; color: #777; font-family: sans-serif; padding: 24px; font-style: italic; }
+
+        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 260px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
         #popup td { padding: 6px; border-bottom: 1px solid #eee; }
         #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
+        .popup-actions { display: flex; flex-direction: column; gap: 8px; }
+        .popup-btn-find { width: 100%; padding: 7px 10px; background: #0066ff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; transition: background 0.15s; }
+        .popup-btn-find:hover { background: #0052cc; }
+        .popup-btn-close { width: 100%; padding: 6px 10px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 13px; }
+        .popup-btn-close:hover { background: #e2e2e2; }
         
         svg { width: 100%; height: 100%; display: block; pointer-events: all; }
         text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
@@ -564,125 +580,141 @@
     <div id="popup"></div>
 
     <div id="table-container">
+        <div class="table-toolbar">
+            <span id="table-row-count"></span>
+            <button type="button" id="btn-clear-filters" class="btn-clear-filters" onclick="clearTableFilters()">Clear Filters</button>
+        </div>
         <table class="data-table">
             <thead>
                 <tr>
-                    <th>Floor Scope Room</th>
-                    <th>Mapped BMS Zones</th>
+                    <th style="width: 26%;">
+                        <span class="th-title">Floor Scope Room</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-fs" class="table-filter-input" placeholder="Filter rooms..." autocomplete="off">
+                            <button type="button" id="clear-fs" class="filter-clear-x" title="Clear room filter" onclick="clearSingleFilter('fs')">&times;</button>
+                        </div>
+                    </th>
+                    <th>
+                        <span class="th-title">Mapped BMS Zones</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-bms" class="table-filter-input" placeholder="Filter BMS zones..." autocomplete="off">
+                            <button type="button" id="clear-bms" class="filter-clear-x" title="Clear BMS zone filter" onclick="clearSingleFilter('bms')">&times;</button>
+                        </div>
+                    </th>
                 </tr>
             </thead>
-            <tbody>
-                <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1A0')">1A0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B0')">1B0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B1')">1B1</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B2')">1B2</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B3')">1B3</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0A')">1C0A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0B')">1C0B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0C')">1C0C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0D')">1C0D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0E')">1C0E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0F')">1C0F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0G')">1C0G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0H')">1C0H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C1A')">1C1A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2A')">1C2A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2B')">1C2B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2C')">1C2C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2D')">1C2D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2E')">1C2E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2F')">1C2F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2G')">1C2G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2H')">1C2H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C3')">1C3</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4A')">1C4A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4B')">1C4B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4C')">1C4C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4D')">1C4D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4E')">1C4E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4F')">1C4F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4G')">1C4G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4H')">1C4H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5A')">1C5A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5B')">1C5B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5C')">1C5C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C6')">1C6</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C7')">1C7</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0A')">1D0A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0B')">1D0B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0C')">1D0C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0D')">1D0D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0E')">1D0E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0F')">1D0F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0G')">1D0G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0H')">1D0H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D1')">1D1</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2A')">1D2A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2B')">1D2B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2C')">1D2C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2D')">1D2D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2E')">1D2E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2F')">1D2F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2G')">1D2G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2H')">1D2H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D3')">1D3</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4A')">1D4A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4B')">1D4B</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4C')">1D4C</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4D')">1D4D</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4E')">1D4E</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4F')">1D4F</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4G')">1D4G</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4H')">1D4H</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D5')">1D5</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D7')">1D7</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0A')">1E0A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.79%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0B')">1E0B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.79%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0C')">1E0C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0D')">1E0D</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0E')">1E0E</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0F')">1E0F</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0G')">1E0G</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0H')">1E0H</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0I')">1E0I</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.27%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0J')">1E0J</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.99%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0K')">1E0K</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.31%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0L')">1E0L</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.81%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0M')">1E0M</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.81%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0N')">1E0N</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.30%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F0')">1F0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F2')">1F2</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F4')">1F4</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F6')">1F6</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G0')">1G0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G1')">1G1</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G4')">1G4</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G6')">1G6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 1.76% | Zone: 0.75%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G7')">1G7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 100.00% | Zone: 49.50%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G8')">1G8</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 97.07% | Zone: 48.05%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H0')">1H0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H2')">1H2</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H3')">1H3</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H4')">1H4</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H5')">1H5</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H6')">1H6</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H7')">1H7</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H8')">1H8</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1HV01')">1HV01</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C100')">C100</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C102')">C102</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C104')">C104</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C106')">C106</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C108')">C108</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C110')">C110</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C112')">C112</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 55.97%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C126')">C126</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.01% | Zone: 0.00%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C128')">C128</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.88% | Zone: 0.34%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C130')">C130</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.49% | Zone: 0.11%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C132')">C132</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C134')">C134</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 1.76% | Zone: 0.34%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 1.35% | Zone: 1.20%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C1C5')">C1C5</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C1E0C')">C1E0C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 99.03% | Zone: 16.38%)</a></td></tr>
+            <tbody id="table-body">
+                <tr><td data-full-id="US-MTV-L500-1-1A0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1A0')">1A0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1B0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B0')">1B0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1B1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B1')">1B1</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1B2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B2')">1B2</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1B3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1B3')">1B3</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0A')">1C0A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0B')">1C0B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0C')">1C0C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0D')">1C0D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0E')">1C0E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0F')">1C0F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0G')">1C0G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C0H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C0H')">1C0H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C1A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C1A')">1C1A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2A')">1C2A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2B')">1C2B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2C')">1C2C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2D')">1C2D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2E')">1C2E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2F')">1C2F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2G')">1C2G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C2H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C2H')">1C2H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C3')">1C3</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4A')">1C4A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4B')">1C4B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4C')">1C4C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4D')">1C4D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4E')">1C4E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4F')">1C4F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4G')">1C4G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C4H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C4H')">1C4H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C5A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5A')">1C5A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C5B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5B')">1C5B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C5C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C5C')">1C5C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C6')">1C6</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1C7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1C7')">1C7</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0A')">1D0A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0B')">1D0B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0C')">1D0C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0D')">1D0D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0E')">1D0E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0F')">1D0F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0G')">1D0G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D0H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D0H')">1D0H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D1')">1D1</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2A')">1D2A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2B')">1D2B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2C')">1D2C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2D')">1D2D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2E')">1D2E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2F')">1D2F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2G')">1D2G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D2H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D2H')">1D2H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D3')">1D3</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4A')">1D4A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4B')">1D4B</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4C')">1D4C</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4D')">1D4D</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4E')">1D4E</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4F')">1D4F</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4G')">1D4G</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D4H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D4H')">1D4H</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D5')">1D5</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1D7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1D7')">1D7</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0A')">1E0A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.79%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0B"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0B')">1E0B</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.79%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0C')">1E0C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0D"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0D')">1E0D</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0E"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0E')">1E0E</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0F"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0F')">1E0F</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0G"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0G')">1E0G</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0H"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0H')">1E0H</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.46%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0I"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0I')">1E0I</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.27%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0J"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0J')">1E0J</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 1.99%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0K"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0K')">1E0K</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.31%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0L"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0L')">1E0L</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.81%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0M"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0M')">1E0M</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.81%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1E0N"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1E0N')">1E0N</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 2.30%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1F0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F0')">1F0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1F2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F2')">1F2</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1F4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F4')">1F4</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1F6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1F6')">1F6</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G0')">1G0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G1')">1G1</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G4')">1G4</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G6')">1G6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 1.76% | Zone: 0.75%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G7')">1G7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 100.00% | Zone: 49.50%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1G8"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1G8')">1G8</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 97.07% | Zone: 48.05%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H0')">1H0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H2')">1H2</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H3')">1H3</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H4')">1H4</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H5')">1H5</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H6')">1H6</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H7')">1H7</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1H8"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1H8')">1H8</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-1HV01"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-1HV01')">1HV01</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C100"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C100')">C100</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C102"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C102')">C102</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C104"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C104')">C104</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C106"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C106')">C106</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C108"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C108')">C108</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C110"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C110')">C110</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C112"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C112')">C112</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 100.00% | Zone: 55.97%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C126"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C126')">C126</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.01% | Zone: 0.00%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C128"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C128')">C128</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.88% | Zone: 0.34%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C130"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C130')">C130</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 0.49% | Zone: 0.11%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C132"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C132')">C132</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C134"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C134')">C134</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 1.76% | Zone: 0.34%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-1_ac-15')">b163_500logue_ac-1_ac-15 (Space: 1.35% | Zone: 1.20%)</a></td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C1C5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C1C5')">C1C5</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-MTV-L500-1-C1E0C"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-MTV-L500-1-C1E0C')">C1E0C</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'b163_500logue_ac-10_ac-14')">b163_500logue_ac-10_ac-14 (Space: 99.03% | Zone: 16.38%)</a></td></tr>
             </tbody>
         </table>
     </div>
@@ -717,6 +749,8 @@
                 }
             } else if (event.data && event.data.type === 'FORCE_SAVE') {
                 saveAlignment(true);
+            } else if (event.data && event.data.type === 'HIGHLIGHT_SPACE' && event.data.featureId) {
+                highlightFeature('fs-poly', event.data.featureId);
             }
         });
 
@@ -748,7 +782,7 @@
         const fsDetails = {"US-MTV-L500-1-1A0": {"space_class": "Lobby", "area": 314}, "US-MTV-L500-1-1B0": {"space_class": "Team Room", "area": 588}, "US-MTV-L500-1-1B1": {"space_class": "Meeting Room - Medium", "area": 244}, "US-MTV-L500-1-1B2": {"space_class": "Meeting Room - Huddle", "area": 154}, "US-MTV-L500-1-1B3": {"space_class": "Lounge", "area": 21}, "US-MTV-L500-1-1C0A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C0B": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C0C": {"space_class": "Desk", "area": 33}, "US-MTV-L500-1-1C0D": {"space_class": "Desk", "area": 31}, "US-MTV-L500-1-1C0E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C0F": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C0G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C0H": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C1A": {"space_class": "Office - Small", "area": 201}, "US-MTV-L500-1-1C2A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C2B": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C2C": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C2D": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C2E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C2F": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C2G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C2H": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C3": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1C4A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C4B": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C4C": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C4D": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C4E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1C4F": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C4G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1C4H": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1C5A": {"space_class": "Office - Medium", "area": 37}, "US-MTV-L500-1-1C5B": {"space_class": "Office - Medium", "area": 38}, "US-MTV-L500-1-1C5C": {"space_class": "Office - Medium", "area": 35}, "US-MTV-L500-1-1C6": {"space_class": "Open Collaboration", "area": 269}, "US-MTV-L500-1-1C7": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1D0A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1D0B": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D0C": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D0D": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D0E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D0F": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D0G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D0H": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1D1": {"space_class": "Lactation Room", "area": 94}, "US-MTV-L500-1-1D2A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1D2B": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D2C": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D2D": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D2E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D2F": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D2G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D2H": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1D3": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1D4A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1D4B": {"space_class": "Desk", "area": 33}, "US-MTV-L500-1-1D4C": {"space_class": "Desk", "area": 33}, "US-MTV-L500-1-1D4D": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D4E": {"space_class": "Desk", "area": 32}, "US-MTV-L500-1-1D4F": {"space_class": "Desk", "area": 33}, "US-MTV-L500-1-1D4G": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D4H": {"space_class": "Desk", "area": 34}, "US-MTV-L500-1-1D5": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1D7": {"space_class": "Open Collaboration", "area": 252}, "US-MTV-L500-1-1E0A": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1E0B": {"space_class": "Desk", "area": 35}, "US-MTV-L500-1-1E0C": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0D": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0E": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0F": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0G": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0H": {"space_class": "Desk", "area": 28}, "US-MTV-L500-1-1E0I": {"space_class": "Desk", "area": 44}, "US-MTV-L500-1-1E0J": {"space_class": "Desk", "area": 39}, "US-MTV-L500-1-1E0K": {"space_class": "Desk", "area": 45}, "US-MTV-L500-1-1E0L": {"space_class": "Desk", "area": 54}, "US-MTV-L500-1-1E0M": {"space_class": "Desk", "area": 54}, "US-MTV-L500-1-1E0N": {"space_class": "Desk", "area": 44}, "US-MTV-L500-1-1F0": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1F2": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1F4": {"space_class": "Meeting Room - Huddle", "area": 136}, "US-MTV-L500-1-1F6": {"space_class": "Storage", "area": 137}, "US-MTV-L500-1-1G0": {"space_class": "AV Equipment", "area": 520}, "US-MTV-L500-1-1G1": {"space_class": "Tech Talk", "area": 917}, "US-MTV-L500-1-1G4": {"space_class": "Tech Talk", "area": 826}, "US-MTV-L500-1-1G6": {"space_class": "Electrical", "area": 182}, "US-MTV-L500-1-1G7": {"space_class": "AV Equipment", "area": 210}, "US-MTV-L500-1-1G8": {"space_class": "IDF", "area": 210}, "US-MTV-L500-1-1H0": {"space_class": "Lounge", "area": 634}, "US-MTV-L500-1-1H2": {"space_class": "Lounge", "area": 559}, "US-MTV-L500-1-1H3": {"space_class": "MK", "area": 233}, "US-MTV-L500-1-1H4": {"space_class": "Restroom Building - Gender Neutral", "area": 90}, "US-MTV-L500-1-1H5": {"space_class": "Restroom Building - Gender Neutral", "area": 88}, "US-MTV-L500-1-1H6": {"space_class": "Restroom Building - Female", "area": 312}, "US-MTV-L500-1-1H7": {"space_class": "Restroom Building - Male", "area": 266}, "US-MTV-L500-1-1H8": {"space_class": "Janitorial", "area": 59}, "US-MTV-L500-1-1HV01": {"space_class": "Shaft", "area": 21}, "US-MTV-L500-1-C100": {"space_class": "Primary Circulation", "area": 476}, "US-MTV-L500-1-C102": {"space_class": "Primary Circulation", "area": 258}, "US-MTV-L500-1-C104": {"space_class": "Primary Circulation", "area": 723}, "US-MTV-L500-1-C106": {"space_class": "Primary Circulation", "area": 229}, "US-MTV-L500-1-C108": {"space_class": "Primary Circulation", "area": 492}, "US-MTV-L500-1-C110": {"space_class": "Primary Circulation", "area": 114}, "US-MTV-L500-1-C112": {"space_class": "Team Circulation", "area": 1082}, "US-MTV-L500-1-C126": {"space_class": "Primary Circulation", "area": 647}, "US-MTV-L500-1-C128": {"space_class": "Primary Circulation", "area": 759}, "US-MTV-L500-1-C130": {"space_class": "Primary Circulation", "area": 433}, "US-MTV-L500-1-C132": {"space_class": "Primary Circulation", "area": 424}, "US-MTV-L500-1-C134": {"space_class": "Primary Circulation", "area": 378}, "US-MTV-L500-1-C1C5": {"space_class": "Team Circulation", "area": 88}, "US-MTV-L500-1-C1E0C": {"space_class": "Team Circulation", "area": 320}};
         
         const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
-        let currentMapping = {"US-MTV-L500-1-1A0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1B0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1B1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1B2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1B3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C0H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C1A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C2H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C4H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C5A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C5B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C5C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1C7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D0H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D2H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D4H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1D7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1E0A": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.79%"}], "US-MTV-L500-1-1E0B": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.79%"}], "US-MTV-L500-1-1E0C": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0D": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0E": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0F": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0G": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0H": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%"}], "US-MTV-L500-1-1E0I": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.27%"}], "US-MTV-L500-1-1E0J": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.99%"}], "US-MTV-L500-1-1E0K": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.31%"}], "US-MTV-L500-1-1E0L": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.81%"}], "US-MTV-L500-1-1E0M": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.81%"}], "US-MTV-L500-1-1E0N": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.30%"}], "US-MTV-L500-1-1F0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1F2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1F4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1F6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1G0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1G1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1G4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1G6": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "1.76%", "zone_pct": "0.75%"}], "US-MTV-L500-1-1G7": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "100.00%", "zone_pct": "49.50%"}], "US-MTV-L500-1-1G8": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "97.07%", "zone_pct": "48.05%"}], "US-MTV-L500-1-1H0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1H8": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-1HV01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C102": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C104": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C106": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C108": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C110": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C112": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "55.97%"}], "US-MTV-L500-1-C126": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.01%", "zone_pct": "0.00%"}], "US-MTV-L500-1-C128": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.88%", "zone_pct": "0.34%"}], "US-MTV-L500-1-C130": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.49%", "zone_pct": "0.11%"}], "US-MTV-L500-1-C132": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C134": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "1.76%", "zone_pct": "0.34%"}, {"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "1.35%", "zone_pct": "1.20%"}], "US-MTV-L500-1-C1C5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-MTV-L500-1-C1E0C": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "99.03%", "zone_pct": "16.38%"}]};
+        let currentMapping = {"US-MTV-L500-1-1A0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1B0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1B1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1B2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1B3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C0H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C1A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C2H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C4H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C5A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C5B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C5C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1C7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D0H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D2H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4B": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4C": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4D": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4E": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4F": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4G": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D4H": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1D7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0A": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.79%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0B": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.79%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0C": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0D": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0E": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0F": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0G": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0H": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.46%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0I": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.27%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0J": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "1.99%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0K": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.31%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0L": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.81%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0M": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.81%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1E0N": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "2.30%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1F0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1F2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1F4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1F6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G6": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "1.76%", "zone_pct": "0.75%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G7": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "100.00%", "zone_pct": "49.50%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1G8": [{"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "97.07%", "zone_pct": "48.05%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H2": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H4": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H6": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H7": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1H8": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-1HV01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C102": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C104": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C106": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C108": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C110": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C112": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "100.00%", "zone_pct": "55.97%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C126": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.01%", "zone_pct": "0.00%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C128": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.88%", "zone_pct": "0.34%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C130": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "0.49%", "zone_pct": "0.11%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C132": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C134": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "1.76%", "zone_pct": "0.34%", "misconfigured_bms": "FALSE"}, {"id": "b163_500logue_ac-1_ac-15", "data_name": "AC-1 &amp; AC-15 Server Room", "space_pct": "1.35%", "zone_pct": "1.20%", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C1C5": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-MTV-L500-1-C1E0C": [{"id": "b163_500logue_ac-10_ac-14", "data_name": "AC-10 &amp; AC-14 Operations Room", "space_pct": "99.03%", "zone_pct": "16.38%", "misconfigured_bms": "FALSE"}]};
         
         let activeMode = "";
 
@@ -768,6 +802,10 @@
             activeMode = bmsKeys[0];
             select.value = activeMode;
             applyAlignMode(activeMode);
+            filterTable();
+
+            // Notify parent viewer that the floor plan is ready for space highlight messages
+            window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
         }
 
         function switchMode() {
@@ -1052,6 +1090,98 @@
             document.getElementById(id).addEventListener('input', updateTransform);
         });
 
+        // ---------------- TABLE FILTERING LOGIC ----------------
+        function filterTable() {
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+            const fsQuery = fsInput.value.trim().toLowerCase();
+            const bmsQuery = bmsInput.value.trim().toLowerCase();
+
+            document.getElementById('clear-fs').style.display = fsQuery ? 'block' : 'none';
+            document.getElementById('clear-bms').style.display = bmsQuery ? 'block' : 'none';
+            document.getElementById('btn-clear-filters').style.display = (fsQuery || bmsQuery) ? 'inline-block' : 'none';
+
+            const tbody = document.getElementById('table-body');
+            const existingEmpty = document.getElementById('no-results-row');
+            if (existingEmpty) existingEmpty.remove();
+
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                if (row.cells.length < 2) return;
+                const fsCell = row.cells[0];
+                const bmsCell = row.cells[1];
+
+                const fsText = fsCell.textContent.toLowerCase();
+                const fsFullId = (fsCell.getAttribute('data-full-id') || '').toLowerCase();
+                const bmsText = bmsCell.textContent.toLowerCase();
+
+                const matchesFs = !fsQuery || fsText.includes(fsQuery) || fsFullId.includes(fsQuery);
+                const matchesBms = !bmsQuery || bmsText.includes(bmsQuery);
+
+                if (matchesFs && matchesBms) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            const countEl = document.getElementById('table-row-count');
+            if (fsQuery || bmsQuery) {
+                countEl.textContent = `Showing ${visibleCount} of ${rows.length} rows`;
+            } else {
+                countEl.textContent = `Showing all ${rows.length} rows`;
+            }
+
+            if (visibleCount === 0 && rows.length > 0) {
+                const emptyRow = document.createElement('tr');
+                emptyRow.id = 'no-results-row';
+                emptyRow.className = 'no-results-row';
+                emptyRow.innerHTML = '<td colspan="2">No rows match the current filter.</td>';
+                tbody.appendChild(emptyRow);
+            }
+        }
+
+        function clearSingleFilter(col) {
+            if (col === 'fs') {
+                document.getElementById('filter-fs').value = '';
+                document.getElementById('filter-fs').focus();
+            } else if (col === 'bms') {
+                document.getElementById('filter-bms').value = '';
+                document.getElementById('filter-bms').focus();
+            }
+            filterTable();
+        }
+
+        function clearTableFilters() {
+            document.getElementById('filter-fs').value = '';
+            document.getElementById('filter-bms').value = '';
+            filterTable();
+        }
+
+        document.getElementById('filter-fs').addEventListener('input', filterTable);
+        document.getElementById('filter-bms').addEventListener('input', filterTable);
+
+        function findInTableView(column, query) {
+            switchView('table');
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+
+            if (column === 'fs') {
+                fsInput.value = query;
+                bmsInput.value = '';
+            } else if (column === 'bms') {
+                fsInput.value = '';
+                bmsInput.value = query;
+            }
+
+            filterTable();
+            document.getElementById('table-container').scrollTop = 0;
+        }
+        // -------------------------------------------------------
+
         function closePopup() {
             document.getElementById('popup').style.display = 'none';
             document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
@@ -1128,9 +1258,38 @@
                     content += `<tr><td>${key}</td><td>${val}</td></tr>`;
                 }
             }
-            content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+            content += '</table>';
+
+            let findCol = null;
+            let findQuery = '';
+            if (info.Layer === 'BMS HVAC' && info['Zone ID']) {
+                findCol = 'bms';
+                findQuery = info['Zone ID'];
+            } else if (info.Layer === 'Floor Scope' && info['Room ID']) {
+                findCol = 'fs';
+                const rawId = info['Room ID'];
+                const prefixWithDash = buildingPrefix + '-';
+                findQuery = rawId.startsWith(prefixWithDash) ? rawId.slice(prefixWithDash.length) : rawId;
+            }
+
+            content += '<div class="popup-actions">';
+            if (findCol && findQuery) {
+                const safeQuery = findQuery.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+                content += `<button type="button" class="popup-btn-find" data-find-col="${findCol}" data-find-query="${safeQuery}">Find in Table View</button>`;
+            }
+            content += '<button type="button" class="popup-btn-close" onclick="closePopup()">Close</button>';
+            content += '</div>';
             return content;
         }
+
+        popup.addEventListener('click', function(event) {
+            const findBtn = event.target.closest('.popup-btn-find');
+            if (findBtn) {
+                const col = findBtn.getAttribute('data-find-col');
+                const query = findBtn.getAttribute('data-find-query');
+                findInTableView(col, query);
+            }
+        });
 
         function positionPopup(targetElement, event = null) {
             const popupRect = popup.getBoundingClientRect();

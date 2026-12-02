@@ -35,17 +35,33 @@
         
         #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
         #svg-container:active { cursor: grabbing; }
-        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
-        .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding: 20px 20px 50px 20px; }
+        .table-toolbar { width: 100%; max-width: 1200px; margin: 0 auto 10px auto; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #555; }
+        .btn-clear-filters { padding: 5px 12px; background: #fff; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; display: none; transition: background 0.15s; }
+        .btn-clear-filters:hover { background: #e8e8e8; }
+        .data-table { width: 100%; max-width: 1200px; margin: 0 auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
         .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
-        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); vertical-align: top; }
+        .th-title { display: block; margin-bottom: 6px; }
+        .filter-input-wrap { position: relative; display: flex; align-items: center; }
+        .table-filter-input { width: 100%; padding: 6px 26px 6px 8px; border: 1px solid #bbb; border-radius: 4px; font-family: sans-serif; font-size: 12px; text-transform: none; letter-spacing: normal; box-sizing: border-box; background: #fff; color: #222; }
+        .table-filter-input:focus { outline: none; border-color: #0066ff; box-shadow: 0 0 0 2px rgba(0, 102, 255, 0.15); }
+        .filter-clear-x { position: absolute; right: 6px; background: none; border: none; color: #888; font-size: 14px; line-height: 1; cursor: pointer; padding: 2px 4px; display: none; }
+        .filter-clear-x:hover { color: #222; }
         .data-table tr:hover { background: #f1f1f1; }
         .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
         .data-table a:hover { text-decoration: underline; }
-        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
-        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+        .no-results-row td { text-align: center; color: #777; font-family: sans-serif; padding: 24px; font-style: italic; }
+
+        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 260px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
         #popup td { padding: 6px; border-bottom: 1px solid #eee; }
         #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
+        .popup-actions { display: flex; flex-direction: column; gap: 8px; }
+        .popup-btn-find { width: 100%; padding: 7px 10px; background: #0066ff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; transition: background 0.15s; }
+        .popup-btn-find:hover { background: #0052cc; }
+        .popup-btn-close { width: 100%; padding: 6px 10px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 13px; }
+        .popup-btn-close:hover { background: #e2e2e2; }
         
         svg { width: 100%; height: 100%; display: block; pointer-events: all; }
         text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
@@ -332,53 +348,69 @@
     <div id="popup"></div>
 
     <div id="table-container">
+        <div class="table-toolbar">
+            <span id="table-row-count"></span>
+            <button type="button" id="btn-clear-filters" class="btn-clear-filters" onclick="clearTableFilters()">Clear Filters</button>
+        </div>
         <table class="data-table">
             <thead>
                 <tr>
-                    <th>Floor Scope Room</th>
-                    <th>Mapped BMS Zones</th>
+                    <th style="width: 26%;">
+                        <span class="th-title">Floor Scope Room</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-fs" class="table-filter-input" placeholder="Filter rooms..." autocomplete="off">
+                            <button type="button" id="clear-fs" class="filter-clear-x" title="Clear room filter" onclick="clearSingleFilter('fs')">&times;</button>
+                        </div>
+                    </th>
+                    <th>
+                        <span class="th-title">Mapped BMS Zones</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-bms" class="table-filter-input" placeholder="Filter BMS zones..." autocomplete="off">
+                            <button type="button" id="clear-bms" class="filter-clear-x" title="Clear BMS zone filter" onclick="clearSingleFilter('bms')">&times;</button>
+                        </div>
+                    </th>
                 </tr>
             </thead>
-            <tbody>
-                <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A0')">1A0</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A1')">1A1</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A3')">1A3</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A5')">1A5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 90.70% | Zone: 56.61%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A7')">1A7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 0.03% | Zone: 0.01%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 0.10% | Zone: 0.02%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A7A')">1A7A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A8')">1A8</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A9')">1A9</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1AS')">1AS</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B0')">1B0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 0.70% | Zone: 0.19%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B1')">1B1</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B2')">1B2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 80.25% | Zone: 23.77%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B3')">1B3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 85.40% | Zone: 37.96%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B4')">1B4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 85.44% | Zone: 37.26%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B5')">1B5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 88.38% | Zone: 96.24%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B6')">1B6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 96.75% | Zone: 75.96%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 0.16% | Zone: 1.09%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B8')">1B8</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 2.57% | Zone: 0.21%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_fc-1-1')">us-pao-em925_fc-1-1 (Space: 72.92% | Zone: 100.00%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1BS')">1BS</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 1.49% | Zone: 0.10%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C0')">1C0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.62% | Zone: 1.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-6')">us-pao-em925_zd-1-6-6 (Space: 0.12% | Zone: 1.27%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C2')">1C2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 2.64% | Zone: 0.49%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-6')">us-pao-em925_zd-1-6-6 (Space: 83.47% | Zone: 98.73%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C3')">1C3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-1')">us-pao-em925_zd-1-1-1 (Space: 79.06% | Zone: 84.12%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C4')">1C4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.80% | Zone: 0.19%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-5')">us-pao-em925_zd-1-6-5 (Space: 84.57% | Zone: 96.98%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C5')">1C5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-2')">us-pao-em925_zd-1-1-2 (Space: 76.75% | Zone: 92.77%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C6')">1C6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 84.07% | Zone: 20.84%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C7')">1C7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-3')">us-pao-em925_zd-1-1-3 (Space: 78.05% | Zone: 72.52%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D0')">1D0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-3')">us-pao-em925_zd-1-6-3 (Space: 85.09% | Zone: 100.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.84% | Zone: 0.21%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D1')">1D1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-4')">us-pao-em925_zd-1-1-4 (Space: 85.85% | Zone: 81.16%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D2')">1D2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 0.01% | Zone: 0.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-2')">us-pao-em925_zd-1-6-2 (Space: 82.97% | Zone: 100.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.81% | Zone: 0.20%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D3')">1D3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-5')">us-pao-em925_zd-1-1-5 (Space: 78.05% | Zone: 94.39%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D4')">1D4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 93.64% | Zone: 46.37%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1I01')">1I01</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1I02')">1I02</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C100')">C100</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C101')">C101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-1')">us-pao-em925_zd-1-1-1 (Space: 0.90% | Zone: 15.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-2')">us-pao-em925_zd-1-1-2 (Space: 0.36% | Zone: 7.23%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-3')">us-pao-em925_zd-1-1-3 (Space: 1.79% | Zone: 27.48%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-4')">us-pao-em925_zd-1-1-4 (Space: 1.21% | Zone: 18.84%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-5')">us-pao-em925_zd-1-1-5 (Space: 0.28% | Zone: 5.61%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 28.54% | Zone: 37.91%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 43.44% | Zone: 76.27%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-5')">us-pao-em925_zd-1-6-5 (Space: 0.36% | Zone: 3.02%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C102')">C102</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 18.99% | Zone: 6.21%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 16.05% | Zone: 15.71%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.63% | Zone: 0.81%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 50.20% | Zone: 43.17%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 0.40% | Zone: 1.01%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C103')">C103</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 91.42% | Zone: 17.46%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 1.62% | Zone: 2.68%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E100')">E100</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E101')">E101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 1.08% | Zone: 0.01%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E102')">E102</a></td><td>Not Served</td></tr>
+            <tbody id="table-body">
+                <tr><td data-full-id="US-PAO-EM925-1-1A0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A0')">1A0</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A1')">1A1</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A3')">1A3</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A5')">1A5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 90.70% | Zone: 56.61%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A7')">1A7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 0.03% | Zone: 0.01%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 0.10% | Zone: 0.02%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A7A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A7A')">1A7A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A8"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A8')">1A8</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1A9"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1A9')">1A9</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1AS"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1AS')">1AS</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B0')">1B0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 0.70% | Zone: 0.19%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B1')">1B1</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B2')">1B2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 80.25% | Zone: 23.77%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B3')">1B3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 85.40% | Zone: 37.96%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B4')">1B4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 85.44% | Zone: 37.26%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B5')">1B5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 88.38% | Zone: 96.24%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B6')">1B6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 96.75% | Zone: 75.96%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 0.16% | Zone: 1.09%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1B8"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1B8')">1B8</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 2.57% | Zone: 0.21%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_fc-1-1')">us-pao-em925_fc-1-1 (Space: 72.92% | Zone: 100.00%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1BS"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1BS')">1BS</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 1.49% | Zone: 0.10%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C0')">1C0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.62% | Zone: 1.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-6')">us-pao-em925_zd-1-6-6 (Space: 0.12% | Zone: 1.27%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C2')">1C2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 2.64% | Zone: 0.49%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-6')">us-pao-em925_zd-1-6-6 (Space: 83.47% | Zone: 98.73%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C3')">1C3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-1')">us-pao-em925_zd-1-1-1 (Space: 79.06% | Zone: 84.12%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C4')">1C4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.80% | Zone: 0.19%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-5')">us-pao-em925_zd-1-6-5 (Space: 84.57% | Zone: 96.98%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C5')">1C5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-2')">us-pao-em925_zd-1-1-2 (Space: 76.75% | Zone: 92.77%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C6')">1C6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 84.07% | Zone: 20.84%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1C7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1C7')">1C7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-3')">us-pao-em925_zd-1-1-3 (Space: 78.05% | Zone: 72.52%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1D0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D0')">1D0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-3')">us-pao-em925_zd-1-6-3 (Space: 85.09% | Zone: 100.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.84% | Zone: 0.21%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1D1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D1')">1D1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-4')">us-pao-em925_zd-1-1-4 (Space: 85.85% | Zone: 81.16%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1D2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D2')">1D2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 0.01% | Zone: 0.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-2')">us-pao-em925_zd-1-6-2 (Space: 82.97% | Zone: 100.00%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.81% | Zone: 0.20%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1D3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D3')">1D3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-5')">us-pao-em925_zd-1-1-5 (Space: 78.05% | Zone: 94.39%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1D4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1D4')">1D4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 93.64% | Zone: 46.37%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1I01"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1I01')">1I01</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-1I02"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-1I02')">1I02</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-C100"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C100')">C100</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-C101"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C101')">C101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-1')">us-pao-em925_zd-1-1-1 (Space: 0.90% | Zone: 15.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-2')">us-pao-em925_zd-1-1-2 (Space: 0.36% | Zone: 7.23%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-3')">us-pao-em925_zd-1-1-3 (Space: 1.79% | Zone: 27.48%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-4')">us-pao-em925_zd-1-1-4 (Space: 1.21% | Zone: 18.84%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-1-5')">us-pao-em925_zd-1-1-5 (Space: 0.28% | Zone: 5.61%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 28.54% | Zone: 37.91%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 43.44% | Zone: 76.27%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-5')">us-pao-em925_zd-1-6-5 (Space: 0.36% | Zone: 3.02%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-C102"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C102')">C102</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 18.99% | Zone: 6.21%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-1')">us-pao-em925_zd-1-6-1 (Space: 16.05% | Zone: 15.71%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-6-4')">us-pao-em925_zd-1-6-4 (Space: 0.63% | Zone: 0.81%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 50.20% | Zone: 43.17%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-3')">us-pao-em925_zd-1-9-3 (Space: 0.40% | Zone: 1.01%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-C103"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-C103')">C103</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_ac-2')">us-pao-em925_ac-2 (Space: 91.42% | Zone: 17.46%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-2')">us-pao-em925_zd-1-9-2 (Space: 1.62% | Zone: 2.68%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-E100"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E100')">E100</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-E101"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E101')">E101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'us-pao-em925_zd-1-9-1')">us-pao-em925_zd-1-9-1 (Space: 1.08% | Zone: 0.01%)</a></td></tr>
+<tr><td data-full-id="US-PAO-EM925-1-E102"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-EM925-1-E102')">E102</a></td><td>Not Served</td></tr>
             </tbody>
         </table>
     </div>
@@ -413,6 +445,8 @@
                 }
             } else if (event.data && event.data.type === 'FORCE_SAVE') {
                 saveAlignment(true);
+            } else if (event.data && event.data.type === 'HIGHLIGHT_SPACE' && event.data.featureId) {
+                highlightFeature('fs-poly', event.data.featureId);
             }
         });
 
@@ -444,7 +478,7 @@
         const fsDetails = {"US-PAO-EM925-1-1A0": {"space_class": "Lobby", "area": 138}, "US-PAO-EM925-1-1A1": {"space_class": "Music Room", "area": 717}, "US-PAO-EM925-1-1A3": {"space_class": "Music Room", "area": 678}, "US-PAO-EM925-1-1A5": {"space_class": "Arts Room", "area": 483}, "US-PAO-EM925-1-1A7": {"space_class": "Restroom Building - Male", "area": 167}, "US-PAO-EM925-1-1A7A": {"space_class": "Janitorial", "area": 98}, "US-PAO-EM925-1-1A8": {"space_class": "Storage", "area": 87}, "US-PAO-EM925-1-1A9": {"space_class": "Electrical", "area": 138}, "US-PAO-EM925-1-1AS": {"space_class": "Stairway", "area": 150}, "US-PAO-EM925-1-1B0": {"space_class": "Restroom Building - Female", "area": 215}, "US-PAO-EM925-1-1B1": {"space_class": "Shower Room Building - Gender Neutral", "area": 70}, "US-PAO-EM925-1-1B2": {"space_class": "Storage", "area": 79}, "US-PAO-EM925-1-1B3": {"space_class": "Storage", "area": 119}, "US-PAO-EM925-1-1B4": {"space_class": "Storage", "area": 116}, "US-PAO-EM925-1-1B5": {"space_class": "Music Room", "area": 256}, "US-PAO-EM925-1-1B6": {"space_class": "Music Room", "area": 1595}, "US-PAO-EM925-1-1B8": {"space_class": "MDF", "area": 166}, "US-PAO-EM925-1-1BS": {"space_class": "Stairway", "area": 137}, "US-PAO-EM925-1-1C0": {"space_class": "Arts Room", "area": 828}, "US-PAO-EM925-1-1C2": {"space_class": "Music Room", "area": 95}, "US-PAO-EM925-1-1C3": {"space_class": "Music Room", "area": 55}, "US-PAO-EM925-1-1C4": {"space_class": "Music Room", "area": 124}, "US-PAO-EM925-1-1C5": {"space_class": "Music Room", "area": 55}, "US-PAO-EM925-1-1C6": {"space_class": "Music Room", "area": 127}, "US-PAO-EM925-1-1C7": {"space_class": "Music Room", "area": 55}, "US-PAO-EM925-1-1D0": {"space_class": "Music Room", "area": 129}, "US-PAO-EM925-1-1D1": {"space_class": "Music Room", "area": 55}, "US-PAO-EM925-1-1D2": {"space_class": "Music Room", "area": 128}, "US-PAO-EM925-1-1D3": {"space_class": "Music Room", "area": 55}, "US-PAO-EM925-1-1D4": {"space_class": "Music Room", "area": 337}, "US-PAO-EM925-1-1I01": {"space_class": "Interior Encroachment", "area": 6}, "US-PAO-EM925-1-1I02": {"space_class": "Interior Encroachment", "area": 5}, "US-PAO-EM925-1-C100": {"space_class": "Protected Egress Circulation", "area": 173}, "US-PAO-EM925-1-C101": {"space_class": "Primary Circulation", "area": 903}, "US-PAO-EM925-1-C102": {"space_class": "Primary Circulation", "area": 665}, "US-PAO-EM925-1-C103": {"space_class": "Primary Circulation", "area": 388}, "US-PAO-EM925-1-E100": {"space_class": "Interior Encroachment", "area": 52}, "US-PAO-EM925-1-E101": {"space_class": "Interior Encroachment", "area": 5}, "US-PAO-EM925-1-E102": {"space_class": "Interior Encroachment", "area": 23}};
         
         const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
-        let currentMapping = {"US-PAO-EM925-1-1A0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1A1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1A3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1A5": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "90.70%", "zone_pct": "56.61%"}], "US-PAO-EM925-1-1A7": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "0.03%", "zone_pct": "0.01%"}, {"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "0.10%", "zone_pct": "0.02%"}], "US-PAO-EM925-1-1A7A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1A8": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1A9": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1AS": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1B0": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "0.70%", "zone_pct": "0.19%"}], "US-PAO-EM925-1-1B1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1B2": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "80.25%", "zone_pct": "23.77%"}], "US-PAO-EM925-1-1B3": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "85.40%", "zone_pct": "37.96%"}], "US-PAO-EM925-1-1B4": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "85.44%", "zone_pct": "37.26%"}], "US-PAO-EM925-1-1B5": [{"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "88.38%", "zone_pct": "96.24%"}], "US-PAO-EM925-1-1B6": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "96.75%", "zone_pct": "75.96%"}, {"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "0.16%", "zone_pct": "1.09%"}], "US-PAO-EM925-1-1B8": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "2.57%", "zone_pct": "0.21%"}, {"id": "us-pao-em925_fc-1-1", "data_name": "FC 1-1 / IDF RM. 1B8", "space_pct": "72.92%", "zone_pct": "100.00%"}], "US-PAO-EM925-1-1BS": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "1.49%", "zone_pct": "0.10%"}], "US-PAO-EM925-1-1C0": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.62%", "zone_pct": "1.00%"}, {"id": "us-pao-em925_zd-1-6-6", "data_name": "ZD-1-6-6", "space_pct": "0.12%", "zone_pct": "1.27%"}], "US-PAO-EM925-1-1C2": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "2.64%", "zone_pct": "0.49%"}, {"id": "us-pao-em925_zd-1-6-6", "data_name": "ZD-1-6-6", "space_pct": "83.47%", "zone_pct": "98.73%"}], "US-PAO-EM925-1-1C3": [{"id": "us-pao-em925_zd-1-1-1", "data_name": "ZD-1-1-1", "space_pct": "79.06%", "zone_pct": "84.12%"}], "US-PAO-EM925-1-1C4": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.80%", "zone_pct": "0.19%"}, {"id": "us-pao-em925_zd-1-6-5", "data_name": "ZD-1-6-5", "space_pct": "84.57%", "zone_pct": "96.98%"}], "US-PAO-EM925-1-1C5": [{"id": "us-pao-em925_zd-1-1-2", "data_name": "ZD-1-1-2", "space_pct": "76.75%", "zone_pct": "92.77%"}], "US-PAO-EM925-1-1C6": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "84.07%", "zone_pct": "20.84%"}], "US-PAO-EM925-1-1C7": [{"id": "us-pao-em925_zd-1-1-3", "data_name": "ZD-1-1-3", "space_pct": "78.05%", "zone_pct": "72.52%"}], "US-PAO-EM925-1-1D0": [{"id": "us-pao-em925_zd-1-6-3", "data_name": "ZD-1-6-3", "space_pct": "85.09%", "zone_pct": "100.00%"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.84%", "zone_pct": "0.21%"}], "US-PAO-EM925-1-1D1": [{"id": "us-pao-em925_zd-1-1-4", "data_name": "ZD-1-1-4", "space_pct": "85.85%", "zone_pct": "81.16%"}], "US-PAO-EM925-1-1D2": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "0.01%", "zone_pct": "0.00%"}, {"id": "us-pao-em925_zd-1-6-2", "data_name": "ZD-1-6-2", "space_pct": "82.97%", "zone_pct": "100.00%"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.81%", "zone_pct": "0.20%"}], "US-PAO-EM925-1-1D3": [{"id": "us-pao-em925_zd-1-1-5", "data_name": "ZD-1-1-5", "space_pct": "78.05%", "zone_pct": "94.39%"}], "US-PAO-EM925-1-1D4": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "93.64%", "zone_pct": "46.37%"}], "US-PAO-EM925-1-1I01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-1I02": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-C101": [{"id": "us-pao-em925_zd-1-1-1", "data_name": "ZD-1-1-1", "space_pct": "0.90%", "zone_pct": "15.88%"}, {"id": "us-pao-em925_zd-1-1-2", "data_name": "ZD-1-1-2", "space_pct": "0.36%", "zone_pct": "7.23%"}, {"id": "us-pao-em925_zd-1-1-3", "data_name": "ZD-1-1-3", "space_pct": "1.79%", "zone_pct": "27.48%"}, {"id": "us-pao-em925_zd-1-1-4", "data_name": "ZD-1-1-4", "space_pct": "1.21%", "zone_pct": "18.84%"}, {"id": "us-pao-em925_zd-1-1-5", "data_name": "ZD-1-1-5", "space_pct": "0.28%", "zone_pct": "5.61%"}, {"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "28.54%", "zone_pct": "37.91%"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "43.44%", "zone_pct": "76.27%"}, {"id": "us-pao-em925_zd-1-6-5", "data_name": "ZD-1-6-5", "space_pct": "0.36%", "zone_pct": "3.02%"}], "US-PAO-EM925-1-C102": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "18.99%", "zone_pct": "6.21%"}, {"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "16.05%", "zone_pct": "15.71%"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.63%", "zone_pct": "0.81%"}, {"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "50.20%", "zone_pct": "43.17%"}, {"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "0.40%", "zone_pct": "1.01%"}], "US-PAO-EM925-1-C103": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "91.42%", "zone_pct": "17.46%"}, {"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "1.62%", "zone_pct": "2.68%"}], "US-PAO-EM925-1-E100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-EM925-1-E101": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "1.08%", "zone_pct": "0.01%"}], "US-PAO-EM925-1-E102": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}]};
+        let currentMapping = {"US-PAO-EM925-1-1A0": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A3": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A5": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "90.70%", "zone_pct": "56.61%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A7": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "0.03%", "zone_pct": "0.01%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "0.10%", "zone_pct": "0.02%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A7A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A8": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1A9": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1AS": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B0": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "0.70%", "zone_pct": "0.19%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B1": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B2": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "80.25%", "zone_pct": "23.77%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B3": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "85.40%", "zone_pct": "37.96%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B4": [{"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "85.44%", "zone_pct": "37.26%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B5": [{"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "88.38%", "zone_pct": "96.24%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B6": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "96.75%", "zone_pct": "75.96%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "0.16%", "zone_pct": "1.09%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1B8": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "2.57%", "zone_pct": "0.21%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_fc-1-1", "data_name": "FC 1-1 / IDF RM. 1B8", "space_pct": "72.92%", "zone_pct": "100.00%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1BS": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "1.49%", "zone_pct": "0.10%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C0": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.62%", "zone_pct": "1.00%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-6", "data_name": "ZD-1-6-6", "space_pct": "0.12%", "zone_pct": "1.27%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C2": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "2.64%", "zone_pct": "0.49%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-6", "data_name": "ZD-1-6-6", "space_pct": "83.47%", "zone_pct": "98.73%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C3": [{"id": "us-pao-em925_zd-1-1-1", "data_name": "ZD-1-1-1", "space_pct": "79.06%", "zone_pct": "84.12%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C4": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.80%", "zone_pct": "0.19%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-5", "data_name": "ZD-1-6-5", "space_pct": "84.57%", "zone_pct": "96.98%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C5": [{"id": "us-pao-em925_zd-1-1-2", "data_name": "ZD-1-1-2", "space_pct": "76.75%", "zone_pct": "92.77%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C6": [{"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "84.07%", "zone_pct": "20.84%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1C7": [{"id": "us-pao-em925_zd-1-1-3", "data_name": "ZD-1-1-3", "space_pct": "78.05%", "zone_pct": "72.52%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1D0": [{"id": "us-pao-em925_zd-1-6-3", "data_name": "ZD-1-6-3", "space_pct": "85.09%", "zone_pct": "100.00%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.84%", "zone_pct": "0.21%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1D1": [{"id": "us-pao-em925_zd-1-1-4", "data_name": "ZD-1-1-4", "space_pct": "85.85%", "zone_pct": "81.16%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1D2": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "0.01%", "zone_pct": "0.00%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-2", "data_name": "ZD-1-6-2", "space_pct": "82.97%", "zone_pct": "100.00%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.81%", "zone_pct": "0.20%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1D3": [{"id": "us-pao-em925_zd-1-1-5", "data_name": "ZD-1-1-5", "space_pct": "78.05%", "zone_pct": "94.39%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1D4": [{"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "93.64%", "zone_pct": "46.37%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1I01": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-1I02": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-C100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-C101": [{"id": "us-pao-em925_zd-1-1-1", "data_name": "ZD-1-1-1", "space_pct": "0.90%", "zone_pct": "15.88%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-1-2", "data_name": "ZD-1-1-2", "space_pct": "0.36%", "zone_pct": "7.23%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-1-3", "data_name": "ZD-1-1-3", "space_pct": "1.79%", "zone_pct": "27.48%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-1-4", "data_name": "ZD-1-1-4", "space_pct": "1.21%", "zone_pct": "18.84%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-1-5", "data_name": "ZD-1-1-5", "space_pct": "0.28%", "zone_pct": "5.61%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "28.54%", "zone_pct": "37.91%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "43.44%", "zone_pct": "76.27%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-5", "data_name": "ZD-1-6-5", "space_pct": "0.36%", "zone_pct": "3.02%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-C102": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "18.99%", "zone_pct": "6.21%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-1", "data_name": "ZD-1-6-1", "space_pct": "16.05%", "zone_pct": "15.71%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-6-4", "data_name": "ZD-1-6-4", "space_pct": "0.63%", "zone_pct": "0.81%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "50.20%", "zone_pct": "43.17%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-9-3", "data_name": "ZD-1-9-3", "space_pct": "0.40%", "zone_pct": "1.01%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-C103": [{"id": "us-pao-em925_ac-2", "data_name": "AC-2", "space_pct": "91.42%", "zone_pct": "17.46%", "misconfigured_bms": "FALSE"}, {"id": "us-pao-em925_zd-1-9-2", "data_name": "ZD-1-9-2", "space_pct": "1.62%", "zone_pct": "2.68%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-E100": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-E101": [{"id": "us-pao-em925_zd-1-9-1", "data_name": "ZD-1-9-1", "space_pct": "1.08%", "zone_pct": "0.01%", "misconfigured_bms": "FALSE"}], "US-PAO-EM925-1-E102": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}]};
         
         let activeMode = "";
 
@@ -464,6 +498,10 @@
             activeMode = bmsKeys[0];
             select.value = activeMode;
             applyAlignMode(activeMode);
+            filterTable();
+
+            // Notify parent viewer that the floor plan is ready for space highlight messages
+            window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
         }
 
         function switchMode() {
@@ -748,6 +786,98 @@
             document.getElementById(id).addEventListener('input', updateTransform);
         });
 
+        // ---------------- TABLE FILTERING LOGIC ----------------
+        function filterTable() {
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+            const fsQuery = fsInput.value.trim().toLowerCase();
+            const bmsQuery = bmsInput.value.trim().toLowerCase();
+
+            document.getElementById('clear-fs').style.display = fsQuery ? 'block' : 'none';
+            document.getElementById('clear-bms').style.display = bmsQuery ? 'block' : 'none';
+            document.getElementById('btn-clear-filters').style.display = (fsQuery || bmsQuery) ? 'inline-block' : 'none';
+
+            const tbody = document.getElementById('table-body');
+            const existingEmpty = document.getElementById('no-results-row');
+            if (existingEmpty) existingEmpty.remove();
+
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                if (row.cells.length < 2) return;
+                const fsCell = row.cells[0];
+                const bmsCell = row.cells[1];
+
+                const fsText = fsCell.textContent.toLowerCase();
+                const fsFullId = (fsCell.getAttribute('data-full-id') || '').toLowerCase();
+                const bmsText = bmsCell.textContent.toLowerCase();
+
+                const matchesFs = !fsQuery || fsText.includes(fsQuery) || fsFullId.includes(fsQuery);
+                const matchesBms = !bmsQuery || bmsText.includes(bmsQuery);
+
+                if (matchesFs && matchesBms) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            const countEl = document.getElementById('table-row-count');
+            if (fsQuery || bmsQuery) {
+                countEl.textContent = `Showing ${visibleCount} of ${rows.length} rows`;
+            } else {
+                countEl.textContent = `Showing all ${rows.length} rows`;
+            }
+
+            if (visibleCount === 0 && rows.length > 0) {
+                const emptyRow = document.createElement('tr');
+                emptyRow.id = 'no-results-row';
+                emptyRow.className = 'no-results-row';
+                emptyRow.innerHTML = '<td colspan="2">No rows match the current filter.</td>';
+                tbody.appendChild(emptyRow);
+            }
+        }
+
+        function clearSingleFilter(col) {
+            if (col === 'fs') {
+                document.getElementById('filter-fs').value = '';
+                document.getElementById('filter-fs').focus();
+            } else if (col === 'bms') {
+                document.getElementById('filter-bms').value = '';
+                document.getElementById('filter-bms').focus();
+            }
+            filterTable();
+        }
+
+        function clearTableFilters() {
+            document.getElementById('filter-fs').value = '';
+            document.getElementById('filter-bms').value = '';
+            filterTable();
+        }
+
+        document.getElementById('filter-fs').addEventListener('input', filterTable);
+        document.getElementById('filter-bms').addEventListener('input', filterTable);
+
+        function findInTableView(column, query) {
+            switchView('table');
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+
+            if (column === 'fs') {
+                fsInput.value = query;
+                bmsInput.value = '';
+            } else if (column === 'bms') {
+                fsInput.value = '';
+                bmsInput.value = query;
+            }
+
+            filterTable();
+            document.getElementById('table-container').scrollTop = 0;
+        }
+        // -------------------------------------------------------
+
         function closePopup() {
             document.getElementById('popup').style.display = 'none';
             document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
@@ -824,9 +954,38 @@
                     content += `<tr><td>${key}</td><td>${val}</td></tr>`;
                 }
             }
-            content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+            content += '</table>';
+
+            let findCol = null;
+            let findQuery = '';
+            if (info.Layer === 'BMS HVAC' && info['Zone ID']) {
+                findCol = 'bms';
+                findQuery = info['Zone ID'];
+            } else if (info.Layer === 'Floor Scope' && info['Room ID']) {
+                findCol = 'fs';
+                const rawId = info['Room ID'];
+                const prefixWithDash = buildingPrefix + '-';
+                findQuery = rawId.startsWith(prefixWithDash) ? rawId.slice(prefixWithDash.length) : rawId;
+            }
+
+            content += '<div class="popup-actions">';
+            if (findCol && findQuery) {
+                const safeQuery = findQuery.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+                content += `<button type="button" class="popup-btn-find" data-find-col="${findCol}" data-find-query="${safeQuery}">Find in Table View</button>`;
+            }
+            content += '<button type="button" class="popup-btn-close" onclick="closePopup()">Close</button>';
+            content += '</div>';
             return content;
         }
+
+        popup.addEventListener('click', function(event) {
+            const findBtn = event.target.closest('.popup-btn-find');
+            if (findBtn) {
+                const col = findBtn.getAttribute('data-find-col');
+                const query = findBtn.getAttribute('data-find-query');
+                findInTableView(col, query);
+            }
+        });
 
         function positionPopup(targetElement, event = null) {
             const popupRect = popup.getBoundingClientRect();

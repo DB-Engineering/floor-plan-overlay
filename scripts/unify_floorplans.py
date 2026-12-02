@@ -395,6 +395,84 @@ def align_floor_plans(fs_rooms, bms_rooms, manual_transform=None):
 
     return fs_mirrored, get_bounds(bms_polys_dict), bms_rooms, None
 
+def hole_punch_bms_rooms(bms_rooms_dict):
+    """
+    Performs native hole punching (smallest to largest) while grouping
+    exact/near-exact duplicate polygons together so twin zones do not
+    erase each other. Returns (punched_polys, duplicate_groups).
+    """
+    valid_polys = {}
+    for rm_id, bms_item in bms_rooms_dict.items():
+        poly = bms_item['poly']
+        if not poly.is_empty and not poly.is_valid:
+            poly = poly.buffer(0)
+        valid_polys[rm_id] = poly
+
+    sorted_ids = sorted(valid_polys.keys(), key=lambda k: (valid_polys[k].area, k))
+
+    visited = set()
+    groups = []
+    for i, rm_id in enumerate(sorted_ids):
+        if rm_id in visited:
+            continue
+        poly_a = valid_polys[rm_id]
+        group = [rm_id]
+        visited.add(rm_id)
+        if not poly_a.is_empty and poly_a.area > 0:
+            for other_id in sorted_ids[i + 1:]:
+                if other_id in visited:
+                    continue
+                poly_b = valid_polys[other_id]
+                if poly_b.is_empty or poly_b.area <= 0:
+                    continue
+                if (poly_b.area - poly_a.area) / poly_a.area > 0.01:
+                    break
+                try:
+                    sym_diff = poly_a.symmetric_difference(poly_b).area
+                    if sym_diff / max(poly_a.area, poly_b.area) < 0.01:
+                        group.append(other_id)
+                        visited.add(other_id)
+                except Exception:
+                    pass
+        groups.append(group)
+
+    punched_polys = {}
+    duplicate_groups = {}
+    accumulated_poly = Polygon()
+
+    for group in groups:
+        if len(group) > 1:
+            for rm_id in group:
+                duplicate_groups[rm_id] = [other for other in group if other != rm_id]
+
+        group_polys_to_add = []
+        for rm_id in group:
+            poly = valid_polys[rm_id]
+            if poly.is_empty:
+                punched_polys[rm_id] = poly
+                continue
+            if accumulated_poly.is_empty:
+                punched_polys[rm_id] = poly
+            else:
+                try:
+                    punched_polys[rm_id] = poly.difference(accumulated_poly)
+                except Exception:
+                    punched_polys[rm_id] = poly
+            group_polys_to_add.append(poly)
+
+        if group_polys_to_add:
+            try:
+                if accumulated_poly.is_empty:
+                    accumulated_poly = unary_union(group_polys_to_add)
+                else:
+                    accumulated_poly = unary_union([accumulated_poly] + group_polys_to_add)
+                if not accumulated_poly.is_valid:
+                    accumulated_poly = accumulated_poly.buffer(0)
+            except Exception:
+                pass
+
+    return punched_polys, duplicate_groups
+
 def format_svg_feature(visual_geom, math_geom, class_name, feature_id, label, data_dict, text_color):
     if visual_geom.is_empty: return ""
     
@@ -452,6 +530,9 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         }
         
     bms_data_names = {}
+    matched_bms_ids = set()
+    bms_misconfig_reasons = {}
+    covered_bms_ids = set()
     bms_svg_groups = []
     bms_layer_js_configs = {}
     
@@ -465,67 +546,29 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
         
         for rm_id, bms_item in bms_rooms_raw.items():
             bms_data_names[rm_id] = bms_item['data'].get("Data Name", "N/A")
+            bms_misconfig_reasons.setdefault(rm_id, [])
         
         global_bms_min_x = min(global_bms_min_x, bounds[0])
         global_bms_max_x = max(global_bms_max_x, bounds[1])
         global_bms_min_y = min(global_bms_min_y, bounds[2])
         global_bms_max_y = max(global_bms_max_y, bounds[3])
         
-        # --- NATIVE HOLE PUNCHING (MATH - ALIGNED) ---
-        flattened_bms_polys = {}
-        accumulated_poly = Polygon()
-        
-        sorted_bms_items = sorted(bms_rooms_aligned.items(), key=lambda item: item[1]['poly'].area)
-        
-        for rm_id, bms_item in sorted_bms_items:
-            poly = bms_item['poly']
-            if poly.is_empty:
-                flattened_bms_polys[rm_id] = poly
-                continue
-                
-            if not poly.is_valid:
-                poly = poly.buffer(0)
-                
-            if accumulated_poly.is_empty:
-                flattened_bms_polys[rm_id] = poly
-                accumulated_poly = poly
-            else:
-                try:
-                    punched_poly = poly.difference(accumulated_poly)
-                    flattened_bms_polys[rm_id] = punched_poly
-                    accumulated_poly = unary_union([accumulated_poly, poly])
-                    if not accumulated_poly.is_valid:
-                        accumulated_poly = accumulated_poly.buffer(0)
-                except Exception:
-                    flattened_bms_polys[rm_id] = poly
-                    
-        # --- NATIVE HOLE PUNCHING (VISUALS - RAW) ---
-        visual_bms_polys = {}
-        accumulated_raw_poly = Polygon()
-        
-        sorted_raw_items = sorted(bms_rooms_raw.items(), key=lambda item: item[1]['poly'].area)
-        
-        for rm_id, bms_item in sorted_raw_items:
-            poly = bms_item['poly']
-            if poly.is_empty:
-                visual_bms_polys[rm_id] = poly
-                continue
-                
-            if not poly.is_valid:
-                poly = poly.buffer(0)
-                
-            if accumulated_raw_poly.is_empty:
-                visual_bms_polys[rm_id] = poly
-                accumulated_raw_poly = poly
-            else:
-                try:
-                    punched_raw = poly.difference(accumulated_raw_poly)
-                    visual_bms_polys[rm_id] = punched_raw
-                    accumulated_raw_poly = unary_union([accumulated_raw_poly, poly])
-                    if not accumulated_raw_poly.is_valid:
-                        accumulated_raw_poly = accumulated_raw_poly.buffer(0)
-                except Exception:
-                    visual_bms_polys[rm_id] = poly
+        # --- NATIVE HOLE PUNCHING (MATH - ALIGNED & VISUALS - RAW) ---
+        flattened_bms_polys, duplicate_groups = hole_punch_bms_rooms(bms_rooms_aligned)
+        visual_bms_polys, _ = hole_punch_bms_rooms(bms_rooms_raw)
+
+        for rm_id, other_ids in duplicate_groups.items():
+            bms_misconfig_reasons[rm_id].append(
+                f"Duplicate polygon shared with {', '.join(other_ids)}"
+            )
+
+        for rm_id, punched_poly in flattened_bms_polys.items():
+            raw_poly = bms_rooms_aligned[rm_id]['poly']
+            if not raw_poly.is_empty and punched_poly.is_empty:
+                covered_bms_ids.add(rm_id)
+                bms_misconfig_reasons[rm_id].append(
+                    "Completely covered by smaller BMS zone(s) after hole punching"
+                )
         # -----------------------------
         
         for fs_id, fs_poly in fs_mirrored.items():
@@ -544,6 +587,7 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                                 "overlap": overlap_area,
                                 "bms_area": punched_poly.area
                             }
+                            matched_bms_ids.add(rm_id)
                     except Exception:
                         pass
                         
@@ -562,6 +606,15 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
             'cy': layer_data['cy'],
             'pts': layer_data['raw_pts']
         }
+
+    unassigned_bms_ids = sorted(set(bms_data_names.keys()) - matched_bms_ids)
+    for rm_id in unassigned_bms_ids:
+        if rm_id not in covered_bms_ids:
+            bms_misconfig_reasons[rm_id].append("No overlap with any Floor Scope space")
+
+    def format_misconfigured_flag(rm_id):
+        reasons = bms_misconfig_reasons.get(rm_id, [])
+        return f"TRUE - {'; '.join(reasons)}" if reasons else "FALSE"
         
     final_mapping = {}
     for fs_id, zones in master_mapping.items():
@@ -571,7 +624,8 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                 "id": "Not Served", 
                 "data_name": "N/A", 
                 "space_pct": "N/A", 
-                "zone_pct": "N/A"
+                "zone_pct": "N/A",
+                "misconfigured_bms": "FALSE"
             })
         else:
             fs_area = fs_mirrored[fs_id].area if fs_id in fs_mirrored else 0
@@ -584,9 +638,22 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
                     "id": rm_id, 
                     "data_name": bms_data_names.get(rm_id, "N/A"), 
                     "space_pct": f"{space_pct:.2f}%",
-                    "zone_pct": f"{zone_pct:.2f}%"
+                    "zone_pct": f"{zone_pct:.2f}%",
+                    "misconfigured_bms": format_misconfigured_flag(rm_id)
                 })
             final_mapping[fs_id].sort(key=lambda x: x["id"])
+
+    if unassigned_bms_ids:
+        final_mapping["Unassigned"] = [
+            {
+                "id": rm_id,
+                "data_name": bms_data_names.get(rm_id, "N/A"),
+                "space_pct": "N/A",
+                "zone_pct": "0.00%",
+                "misconfigured_bms": format_misconfigured_flag(rm_id)
+            }
+            for rm_id in unassigned_bms_ids
+        ]
             
     mapping_json = json.dumps(final_mapping)
     bms_configs_json = json.dumps(bms_layer_js_configs)
@@ -614,22 +681,32 @@ def build_and_save_html(bms_layers_data, fs_rooms, fs_mirrored, output_filename,
     export_mapping = []
     table_rows = []
     for fs_id in sorted(final_mapping.keys()):
+        if fs_id == "Unassigned":
+            continue
         short_fs_id = fs_id.replace(f"{fs_ident}-", "") if fs_id.startswith(fs_ident) else fs_id
         mapping_list = final_mapping[fs_id]
         
         detail = fs_details.get(fs_id, {"space_class": "N/A", "area": "N/A"})
         sc = detail["space_class"]
         ar = detail["area"]
+        escaped_fs_id = html.escape(fs_id, quote=True)
         
         if len(mapping_list) == 1 and mapping_list[0]["id"] == "Not Served":
-            table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
-            export_mapping.append((short_fs_id, "Not Served", "N/A", "N/A", "N/A", sc, ar))
+            table_rows.append(f"<tr><td data-full-id=\"{escaped_fs_id}\"><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>Not Served</td></tr>")
+            export_mapping.append((short_fs_id, "Not Served", "N/A", "N/A", "N/A", sc, ar, "FALSE"))
         else:
             bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} (Space: {item["space_pct"]} | Zone: {item["zone_pct"]})</a>' for item in mapping_list]
-            table_rows.append(f"<tr><td><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
+            table_rows.append(f"<tr><td data-full-id=\"{escaped_fs_id}\"><a href=\"javascript:void(0)\" onclick=\"highlightFeature('fs-poly', '{fs_id}')\">{short_fs_id}</a></td><td>{', '.join(bms_links)}</td></tr>")
             
             for item in mapping_list:
-                export_mapping.append((short_fs_id, item["id"], item["data_name"], item["space_pct"], item["zone_pct"], sc, ar))
+                export_mapping.append((short_fs_id, item["id"], item["data_name"], item["space_pct"], item["zone_pct"], sc, ar, item["misconfigured_bms"]))
+
+    if "Unassigned" in final_mapping:
+        unassigned_list = final_mapping["Unassigned"]
+        bms_links = [f'<a href="javascript:void(0)" onclick="highlightFeature(\'bms-poly\', \'{item["id"]}\')">{item["id"]} (Space: {item["space_pct"]} | Zone: {item["zone_pct"]})</a>' for item in unassigned_list]
+        table_rows.append(f"<tr><td>Unassigned</td><td>{', '.join(bms_links)}</td></tr>")
+        for item in unassigned_list:
+            export_mapping.append(("Unassigned", item["id"], item["data_name"], item["space_pct"], item["zone_pct"], "N/A", "N/A", item["misconfigured_bms"]))
 
     all_x = [fs_min_x, fs_max_x, global_bms_min_x, global_bms_max_x]
     all_y = [fs_min_y, fs_max_y, global_bms_min_y, global_bms_max_y]
@@ -677,7 +754,7 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         ws_bms.append([f])
         
     ws_plx = wb.create_sheet(title="PLX Export")
-    ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft"])
+    ws_plx.append(["space_id", "equipment_name", "data_name", "floor", "space_overlap_percentage", "zone_overlap_percentage", "space_class", "space_area_sq_ft", "misconfigured_bms"])
     
     for identifier, mappings in all_floor_mappings.items():
         parts = re.split(r'[-_]', identifier)
@@ -686,19 +763,53 @@ def generate_xlsx_report(all_floor_mappings, unmapped_bms, output_xlsx_path):
         id_parts = identifier.split('-')
         site_prefix = f"{id_parts[0]}-{id_parts[1]}" if len(id_parts) >= 2 else identifier
         
-        for room, eq, data_name, space_pct, zone_pct, space_class, area in mappings:
+        for room, eq, data_name, space_pct, zone_pct, space_class, area, misconfigured_bms in mappings:
             if not eq.strip():
                 continue
                 
-            if room.startswith(site_prefix):
+            if room == "Unassigned" or room.startswith(site_prefix):
                 combined_room = room
             else:
                 combined_room = f"{identifier}-{room}"
                 
-            ws_plx.append([combined_room, eq, data_name, floor_val, space_pct, zone_pct, space_class, area])
+            ws_plx.append([combined_room, eq, data_name, floor_val, space_pct, zone_pct, space_class, area, misconfigured_bms])
                 
     wb.save(output_xlsx_path)
     print(f"\n✅ Generated Master XLSX Report: {output_xlsx_path}")
+
+def extract_space_index_from_html_files(output_dir, html_files):
+    """
+    Scans generated floor plan HTML files to build a unified space_id search
+    index for viewer.html (works for both full and --target_floor runs).
+    """
+    space_index = []
+    marker = "const fsDetails = "
+
+    for html_file in html_files:
+        floor_name = html_file[:-5]  # Strip ".html"
+        file_path = os.path.join(output_dir, html_file)
+        try:
+            with open(file_path, "r", encoding="utf-8") as f:
+                for line in f:
+                    if marker in line:
+                        raw_json = line.split(marker, 1)[1].strip()
+                        if raw_json.endswith(";"):
+                            raw_json = raw_json[:-1]
+                        fs_details = json.loads(raw_json)
+                        prefix_with_dash = f"{floor_name}-"
+                        for fs_id in sorted(fs_details.keys()):
+                            short_id = fs_id[len(prefix_with_dash):] if fs_id.startswith(prefix_with_dash) else fs_id
+                            space_index.append({
+                                "fullId": fs_id,
+                                "shortId": short_id,
+                                "floor": floor_name,
+                                "file": html_file
+                            })
+                        break
+        except Exception as e:
+            print(f"⚠️ Could not index spaces from {html_file}: {e}")
+
+    return space_index
 
 def create_viewer(output_dir):
     script_dir = os.path.dirname(os.path.abspath(__file__))
@@ -714,24 +825,31 @@ def create_viewer(output_dir):
         print(f"❌ Template file not found: {template_path}")
         return
 
-    html_files = sorted([f for f in os.listdir(output_dir) if f.endswith('.html') and f != 'viewer.html'])
+    html_files = sorted([
+        f for f in os.listdir(output_dir)
+        if f.endswith('.html') and f not in ('viewer.html', 'feature_request.html')
+    ])
 
     if not html_files:
         print("⚠️ No HTML floor plans found to add to the viewer.")
         return
 
+    space_index = extract_space_index_from_html_files(output_dir, html_files)
     js_array = json.dumps(html_files)
+    space_index_json = json.dumps(space_index)
 
     with open(template_path, "r", encoding='utf-8') as f:
         html_content = f.read()
 
     html_content = html_content.replace("__JS_ARRAY__", js_array)
+    html_content = html_content.replace("__SPACE_INDEX__", space_index_json)
 
     output_path = os.path.join(output_dir, "viewer.html")
     with open(output_path, "w", encoding='utf-8') as f:
         f.write(html_content)
 
-    print(f"✅ Viewer created successfully!")
+
+    print(f"✅ Viewer created successfully! Indexed {len(html_files)} floor(s) and {len(space_index)} space(s).")
     print(f"Open this file in your browser: {output_path}")
 
 def process_directories(fs_dir, bms_dir, output_dir, target_floor=None, manual_alignments_path=None, manual_mappings_path=None):

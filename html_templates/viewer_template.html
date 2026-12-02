@@ -22,7 +22,7 @@
             border-radius: 8px;
             box-shadow: 0 10px 30px rgba(0,0,0,0.5);
             text-align: center;
-            max-width: 500px;
+            max-width: 520px;
             width: 100%;
         }
         
@@ -54,13 +54,36 @@
             gap: 8px;
         }
         
-        #viewer-ui .search-wrapper { width: 300px; }
+        #viewer-ui .search-wrapper { width: 320px; }
         
         #viewerSearchInput { 
             padding: 7px 12px 7px 34px; 
             font-size: 14px; 
         }
         #viewer-ui .search-icon { left: 10px; width: 16px; height: 16px; }
+
+        /* Feature Requests Button (top-right of viewer bar) */
+        .feature-req-btn {
+            position: absolute;
+            top: 9px;
+            right: 20px;
+            z-index: 100;
+            padding: 7px 14px;
+            background: #444;
+            color: #fff;
+            border: 1px solid #555;
+            border-radius: 4px;
+            font-size: 13px;
+            font-weight: bold;
+            text-decoration: none;
+            cursor: pointer;
+            transition: background 0.2s, border-color 0.2s;
+            line-height: 1.2;
+        }
+        .feature-req-btn:hover {
+            background: #0066ff;
+            border-color: #0066ff;
+        }
 
         /* Navigation Buttons */
         .nav-btn {
@@ -108,7 +131,7 @@
             position: absolute; 
             background-color: #333; 
             width: 100%; 
-            max-height: 350px; 
+            max-height: 360px; 
             overflow-y: auto; 
             box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.8); 
             z-index: 101; 
@@ -119,9 +142,48 @@
             box-sizing: border-box; 
         }
         
-        .dropdown-item { color: white; padding: 10px 12px; text-decoration: none; display: block; text-align: left; cursor: pointer; font-size: 14px; border-bottom: 1px solid #444; }
+        .dropdown-section-header {
+            padding: 6px 12px;
+            font-size: 11px;
+            font-weight: bold;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            color: #999;
+            background: #282828;
+            border-bottom: 1px solid #444;
+            text-align: left;
+        }
+
+        .dropdown-item {
+            color: white;
+            padding: 10px 12px;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            text-align: left;
+            cursor: pointer;
+            font-size: 14px;
+            border-bottom: 1px solid #444;
+        }
         .dropdown-item:last-child { border-bottom: none; }
         .dropdown-item:hover { background-color: #0066ff; }
+        .dropdown-item .item-meta {
+            font-size: 11px;
+            color: #aaa;
+            white-space: nowrap;
+        }
+        .dropdown-item:hover .item-meta {
+            color: #e0ecff;
+        }
+        .dropdown-more-note {
+            padding: 8px 12px;
+            font-size: 12px;
+            color: #aaa;
+            background: #2b2b2b;
+            text-align: center;
+        }
         
         /* ---------------- CUSTOM MODAL STYLES ---------------- */
         .modal-overlay {
@@ -160,7 +222,7 @@
                 <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                     <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/>
                 </svg>
-                <input type="text" id="landingSearchInput" class="search-input" placeholder="Search building or floor..." autocomplete="off">
+                <input type="text" id="landingSearchInput" class="search-input" placeholder="Search building, floor, or space ID..." autocomplete="off">
                 <div id="landingDropdown" class="dropdown-content"></div>
             </div>
         </div>
@@ -179,7 +241,7 @@
                 <svg class="search-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
                     <path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z"/>
                 </svg>
-                <input type="text" id="viewerSearchInput" class="search-input" placeholder="Search floor..." autocomplete="off">
+                <input type="text" id="viewerSearchInput" class="search-input" placeholder="Search floor or space ID..." autocomplete="off">
                 <div id="viewerDropdown" class="dropdown-content"></div>
             </div>
 
@@ -189,6 +251,9 @@
                 </svg>
             </button>
         </div>
+
+        <a id="featureRequestBtn" href="https://docs.google.com/forms/d/e/1FAIpQLSe78MI8FHNmLSYUn3dKmsfFY2AgkBJ-RPtZGbW_a4-QlHrjVw/viewform" target="_blank" rel="noopener noreferrer" class="feature-req-btn">Feature Requests?</a>
+
         <iframe id="iframe-container" src=""></iframe>
     </div>
     
@@ -206,8 +271,9 @@
     </div>
 
     <script>
-        // The python script will inject the JSON array here
+        // The python script will inject the JSON arrays here
         const files = __JS_ARRAY__;
+        const spaceIndex = __SPACE_INDEX__;
         
         const iframe = document.getElementById('iframe-container');
         const landingPage = document.getElementById('landing-page');
@@ -224,6 +290,7 @@
         let isChildDirty = false;
         let hasUndownloadedChanges = false; // Tracks if they saved but didn't download
         let pendingIndex = -1; // Holds the requested destination if interrupted by the modal
+        let pendingHighlightSpaceId = null; // Space ID to highlight once target floor loads
 
         // Intercept tab close / page refresh if there are unsaved or undownloaded changes
         window.addEventListener('beforeunload', (event) => {
@@ -232,6 +299,17 @@
                 event.returnValue = ''; // Required by Chrome to trigger the generic warning prompt
             }
         });
+
+        function dispatchPendingHighlight() {
+            if (pendingHighlightSpaceId && iframe.contentWindow) {
+                const targetId = pendingHighlightSpaceId;
+                pendingHighlightSpaceId = null;
+                iframe.contentWindow.postMessage({
+                    type: 'HIGHLIGHT_SPACE',
+                    featureId: targetId
+                }, '*');
+            }
+        }
 
         // Listen for messages from the child iframe
         window.addEventListener('message', (event) => {
@@ -269,15 +347,26 @@
                         }, '*');
                     }
                     break;
+                case 'IFRAME_READY':
+                    dispatchPendingHighlight();
+                    break;
             }
         });
 
         // Wrapper function to check for unsaved changes before switching floors
-        function tryLoadFile(index) {
+        function tryLoadFile(index, highlightSpaceId = null) {
+            if (index === currentIndex && highlightSpaceId) {
+                pendingHighlightSpaceId = highlightSpaceId;
+                dispatchPendingHighlight();
+                return;
+            }
+
             if (isChildDirty) {
                 pendingIndex = index;
+                pendingHighlightSpaceId = highlightSpaceId;
                 unsavedModal.style.display = 'flex';
             } else {
+                pendingHighlightSpaceId = highlightSpaceId;
                 loadFile(index);
             }
         }
@@ -303,6 +392,7 @@
         document.getElementById('modal-btn-cancel').addEventListener('click', () => {
             unsavedModal.style.display = 'none';
             pendingIndex = -1;
+            pendingHighlightSpaceId = null;
         });
         // ----------------------------------------------------
 
@@ -351,13 +441,16 @@
             }
         });
 
+        const MAX_FLOOR_RESULTS = 40;
+        const MAX_SPACE_RESULTS = 80;
+
         // Reusable function to set up search logic for both the landing page and the top navbar
         function setupSearch(inputId, dropdownId) {
             const input = document.getElementById(inputId);
             const dropdown = document.getElementById(dropdownId);
             
             input.addEventListener('input', function() {
-                const val = this.value.toLowerCase();
+                const val = this.value.trim().toLowerCase();
                 dropdown.innerHTML = '';
                 
                 if (!val) {
@@ -365,15 +458,40 @@
                     return;
                 }
                 
-                // Find matches and ignore the .html extension for display
-                const matches = files.filter(f => f.toLowerCase().includes(val));
-                
-                if (matches.length > 0) {
-                    matches.forEach(match => {
+                // 1. Match floor names (ignoring .html extension)
+                const floorMatches = files.filter(f => f.replace('.html', '').toLowerCase().includes(val));
+
+                // 2. Match space IDs (both full space_id and short room name), prioritizing exact/prefix matches
+                const exactOrPrefixSpaces = [];
+                const substringSpaces = [];
+                for (let i = 0; i < spaceIndex.length; i++) {
+                    const s = spaceIndex[i];
+                    const fullLower = s.fullId.toLowerCase();
+                    const shortLower = s.shortId.toLowerCase();
+                    if (shortLower === val || fullLower === val || shortLower.startsWith(val) || fullLower.startsWith(val)) {
+                        exactOrPrefixSpaces.push(s);
+                    } else if (shortLower.includes(val) || fullLower.includes(val)) {
+                        substringSpaces.push(s);
+                    }
+                }
+                const spaceMatches = exactOrPrefixSpaces.concat(substringSpaces);
+
+                if (floorMatches.length === 0 && spaceMatches.length === 0) {
+                    dropdown.style.display = 'none';
+                    return;
+                }
+
+                if (floorMatches.length > 0) {
+                    const header = document.createElement('div');
+                    header.className = 'dropdown-section-header';
+                    header.textContent = `Floors (${floorMatches.length})`;
+                    dropdown.appendChild(header);
+
+                    floorMatches.slice(0, MAX_FLOOR_RESULTS).forEach(match => {
                         const div = document.createElement('div');
                         div.className = 'dropdown-item';
                         const cleanName = match.replace('.html', '');
-                        div.textContent = cleanName;
+                        div.innerHTML = `<span>${cleanName}</span><span class="item-meta">Floor</span>`;
                         
                         // Use mousedown instead of click so it fires before the input's blur event
                         div.onmousedown = function() {
@@ -383,10 +501,52 @@
                         };
                         dropdown.appendChild(div);
                     });
-                    dropdown.style.display = 'block';
-                } else {
-                    dropdown.style.display = 'none';
+
+                    if (floorMatches.length > MAX_FLOOR_RESULTS) {
+                        const more = document.createElement('div');
+                        more.className = 'dropdown-more-note';
+                        more.textContent = `+ ${floorMatches.length - MAX_FLOOR_RESULTS} more floors — type more to narrow results`;
+                        dropdown.appendChild(more);
+                    }
                 }
+
+                if (spaceMatches.length > 0) {
+                    const header = document.createElement('div');
+                    header.className = 'dropdown-section-header';
+                    header.textContent = `Spaces (${spaceMatches.length})`;
+                    dropdown.appendChild(header);
+
+                    spaceMatches.slice(0, MAX_SPACE_RESULTS).forEach(space => {
+                        const div = document.createElement('div');
+                        div.className = 'dropdown-item';
+                        const labelSpan = document.createElement('span');
+                        labelSpan.textContent = space.fullId;
+                        const metaSpan = document.createElement('span');
+                        metaSpan.className = 'item-meta';
+                        metaSpan.textContent = space.shortId !== space.fullId ? `${space.shortId} · ${space.floor}` : space.floor;
+                        div.appendChild(labelSpan);
+                        div.appendChild(metaSpan);
+
+                        div.onmousedown = function() {
+                            const index = files.indexOf(space.file);
+                            if (index !== -1) {
+                                tryLoadFile(index, space.fullId);
+                            }
+                            dropdown.style.display = 'none';
+                            input.value = '';
+                        };
+                        dropdown.appendChild(div);
+                    });
+
+                    if (spaceMatches.length > MAX_SPACE_RESULTS) {
+                        const more = document.createElement('div');
+                        more.className = 'dropdown-more-note';
+                        more.textContent = `+ ${spaceMatches.length - MAX_SPACE_RESULTS} more spaces — type more to narrow results`;
+                        dropdown.appendChild(more);
+                    }
+                }
+
+                dropdown.style.display = 'block';
             });
 
             // Hide dropdown when clicking outside

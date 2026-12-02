@@ -35,17 +35,33 @@
         
         #svg-container { flex-grow: 1; position: relative; overflow: hidden; background: #e8e8e8; cursor: grab; }
         #svg-container:active { cursor: grabbing; }
-        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding-bottom: 50px; }
-        .data-table { width: 100%; max-width: 1200px; margin: 30px auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
+        #table-container { display: none; width: 100vw; height: calc(100vh - 50px); margin-top: 50px; overflow-y: auto; background: #f9f9f9; box-sizing: border-box; padding: 20px 20px 50px 20px; }
+        .table-toolbar { width: 100%; max-width: 1200px; margin: 0 auto 10px auto; display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: #555; }
+        .btn-clear-filters { padding: 5px 12px; background: #fff; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; display: none; transition: background 0.15s; }
+        .btn-clear-filters:hover { background: #e8e8e8; }
+        .data-table { width: 100%; max-width: 1200px; margin: 0 auto; border-collapse: collapse; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-family: monospace; font-size: 14px; }
         .data-table th, .data-table td { padding: 12px 15px; text-align: left; border-bottom: 1px solid #ddd; }
-        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+        .data-table th { background: #eee; position: sticky; top: 0; z-index: 10; font-family: sans-serif; text-transform: uppercase; letter-spacing: 0.5px; font-size: 13px; box-shadow: 0 1px 2px rgba(0,0,0,0.1); vertical-align: top; }
+        .th-title { display: block; margin-bottom: 6px; }
+        .filter-input-wrap { position: relative; display: flex; align-items: center; }
+        .table-filter-input { width: 100%; padding: 6px 26px 6px 8px; border: 1px solid #bbb; border-radius: 4px; font-family: sans-serif; font-size: 12px; text-transform: none; letter-spacing: normal; box-sizing: border-box; background: #fff; color: #222; }
+        .table-filter-input:focus { outline: none; border-color: #0066ff; box-shadow: 0 0 0 2px rgba(0, 102, 255, 0.15); }
+        .filter-clear-x { position: absolute; right: 6px; background: none; border: none; color: #888; font-size: 14px; line-height: 1; cursor: pointer; padding: 2px 4px; display: none; }
+        .filter-clear-x:hover { color: #222; }
         .data-table tr:hover { background: #f1f1f1; }
         .data-table a { color: #0066ff; text-decoration: none; font-weight: bold; }
         .data-table a:hover { text-decoration: underline; }
-        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 250px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
-        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+        .no-results-row td { text-align: center; color: #777; font-family: sans-serif; padding: 24px; font-style: italic; }
+
+        #popup { position: fixed; display: none; background: white; padding: 15px; border-radius: 6px; box-shadow: 0 8px 16px rgba(0,0,0,0.3); z-index: 50; min-width: 260px; font-size: 14px; border: 1px solid #ccc; pointer-events: auto; }
+        #popup table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
         #popup td { padding: 6px; border-bottom: 1px solid #eee; }
         #popup td:first-child { font-weight: bold; color: #555; white-space: nowrap; padding-right: 15px; }
+        .popup-actions { display: flex; flex-direction: column; gap: 8px; }
+        .popup-btn-find { width: 100%; padding: 7px 10px; background: #0066ff; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px; font-weight: bold; transition: background 0.15s; }
+        .popup-btn-find:hover { background: #0052cc; }
+        .popup-btn-close { width: 100%; padding: 6px 10px; background: #f0f0f0; color: #333; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-size: 13px; }
+        .popup-btn-close:hover { background: #e2e2e2; }
         
         svg { width: 100%; height: 100%; display: block; pointer-events: all; }
         text { pointer-events: none; font-size: 5px; font-weight: bold; text-anchor: middle; dominant-baseline: central; }
@@ -344,66 +360,82 @@
     <div id="popup"></div>
 
     <div id="table-container">
+        <div class="table-toolbar">
+            <span id="table-row-count"></span>
+            <button type="button" id="btn-clear-filters" class="btn-clear-filters" onclick="clearTableFilters()">Clear Filters</button>
+        </div>
         <table class="data-table">
             <thead>
                 <tr>
-                    <th>Floor Scope Room</th>
-                    <th>Mapped BMS Zones</th>
+                    <th style="width: 26%;">
+                        <span class="th-title">Floor Scope Room</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-fs" class="table-filter-input" placeholder="Filter rooms..." autocomplete="off">
+                            <button type="button" id="clear-fs" class="filter-clear-x" title="Clear room filter" onclick="clearSingleFilter('fs')">&times;</button>
+                        </div>
+                    </th>
+                    <th>
+                        <span class="th-title">Mapped BMS Zones</span>
+                        <div class="filter-input-wrap">
+                            <input type="text" id="filter-bms" class="table-filter-input" placeholder="Filter BMS zones..." autocomplete="off">
+                            <button type="button" id="clear-bms" class="filter-clear-x" title="Clear BMS zone filter" onclick="clearSingleFilter('bms')">&times;</button>
+                        </div>
+                    </th>
                 </tr>
             </thead>
-            <tbody>
-                <tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1A0')">1A0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 3.72% | Zone: 0.15%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1AS')">1AS</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1B0')">1B0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 100.00% | Zone: 29.68%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1C0')">1C0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 98.71% | Zone: 58.08%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1K0')">1K0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 97.85% | Zone: 76.67%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1K2A')">1K2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 85.58% | Zone: 0.61%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1L0')">1L0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 91.00% | Zone: 3.36%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1M0')">1M0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 95.94% | Zone: 15.87%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N0')">1N0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 98.64% | Zone: 2.73%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N2')">1N2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 4.99% | Zone: 0.09%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N4')">1N4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 4.81% | Zone: 0.14%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R0')">1R0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 0.00% | Zone: 0.00%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R2')">1R2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 95.16% | Zone: 3.19%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R2A')">1R2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 86.08% | Zone: 0.89%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R4')">1R4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 100.00% | Zone: 5.92%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R6')">1R6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_ac11_ac12_idf')">g1010corp_ac11_ac12_idf (Space: 78.15% | Zone: 97.12%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 6.86% | Zone: 0.50%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T0')">1T0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 0.28% | Zone: 0.01%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T1')">1T1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 3.12% | Zone: 0.26%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T4')">1T4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 14.91%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T6')">1T6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 98.01% | Zone: 10.99%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T7')">1T7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 2.49%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1TS')">1TS</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 6.07%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1V0')">1V0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.40% | Zone: 0.55%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 87.05% | Zone: 12.79%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1V1')">1V1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 1.16%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W3A')">1W3A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 88.29% | Zone: 32.10%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W4')">1W4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.52% | Zone: 0.11%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W5')">1W5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.06% | Zone: 0.11%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W6A')">1W6A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W7A')">1W7A</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1WC')">1WC</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 95.37% | Zone: 5.94%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1Y2')">1Y2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 0.06% | Zone: 0.04%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C100')">C100</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_ac11_ac12_idf')">g1010corp_ac11_ac12_idf (Space: 2.23% | Zone: 2.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 7.05% | Zone: 0.54%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1001')">C1001</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 7.80% | Zone: 0.11%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1002')">C1002</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 5.69%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1003')">C1003</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 5.91%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1004')">C1004</a></td><td>Not Served</td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1005')">C1005</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 78.75% | Zone: 3.11%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1006')">C1006</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 2.65%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C101')">C101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 49.62% | Zone: 2.97%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C102')">C102</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 90.17% | Zone: 1.26%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C103')">C103</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 4.93%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C104')">C104</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 1.81%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C105')">C105</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 96.69% | Zone: 20.77%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C110')">C110</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.15% | Zone: 0.14%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C111')">C111</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.47% | Zone: 0.30%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 55.78% | Zone: 4.35%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C112')">C112</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 96.63% | Zone: 15.56%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C113')">C113</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 97.00% | Zone: 17.56%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 0.83% | Zone: 0.10%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C114')">C114</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 90.77% | Zone: 6.98%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C115')">C115</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 95.11% | Zone: 48.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 0.25% | Zone: 2.34%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W3')">C1W3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 3.16% | Zone: 0.15%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 72.20% | Zone: 65.26%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W6')">C1W6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 3.48% | Zone: 0.22%)</a></td></tr>
-<tr><td><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W7')">C1W7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.03% | Zone: 0.22%)</a></td></tr>
+            <tbody id="table-body">
+                <tr><td data-full-id="US-PAO-1010-1-1A0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1A0')">1A0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 3.72% | Zone: 0.15%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1AS"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1AS')">1AS</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1B0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1B0')">1B0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 100.00% | Zone: 29.68%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1C0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1C0')">1C0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 98.71% | Zone: 58.08%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1K0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1K0')">1K0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 97.85% | Zone: 76.67%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1K2A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1K2A')">1K2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 85.58% | Zone: 0.61%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1L0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1L0')">1L0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 91.00% | Zone: 3.36%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1M0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1M0')">1M0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 95.94% | Zone: 15.87%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1N0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N0')">1N0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 98.64% | Zone: 2.73%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1N2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N2')">1N2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 4.99% | Zone: 0.09%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1N4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1N4')">1N4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp9')">g1010corp_hp9 (Space: 4.81% | Zone: 0.14%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1R0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R0')">1R0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 0.00% | Zone: 0.00%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1R2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R2')">1R2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 95.16% | Zone: 3.19%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1R2A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R2A')">1R2A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 86.08% | Zone: 0.89%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1R4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R4')">1R4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 100.00% | Zone: 5.92%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1R6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1R6')">1R6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_ac11_ac12_idf')">g1010corp_ac11_ac12_idf (Space: 78.15% | Zone: 97.12%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 6.86% | Zone: 0.50%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1T0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T0')">1T0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 0.28% | Zone: 0.01%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1T1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T1')">1T1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 3.12% | Zone: 0.26%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1T4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T4')">1T4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 14.91%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1T6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T6')">1T6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 98.01% | Zone: 10.99%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1T7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1T7')">1T7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 2.49%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1TS"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1TS')">1TS</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 6.07%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1V0"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1V0')">1V0</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.40% | Zone: 0.55%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 87.05% | Zone: 12.79%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1V1"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1V1')">1V1</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 1.16%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1W3A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W3A')">1W3A</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 88.29% | Zone: 32.10%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1W4"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W4')">1W4</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.52% | Zone: 0.11%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1W5"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W5')">1W5</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.06% | Zone: 0.11%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1W6A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W6A')">1W6A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1W7A"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1W7A')">1W7A</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1WC"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1WC')">1WC</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 95.37% | Zone: 5.94%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-1Y2"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-1Y2')">1Y2</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 0.06% | Zone: 0.04%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C100"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C100')">C100</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_ac11_ac12_idf')">g1010corp_ac11_ac12_idf (Space: 2.23% | Zone: 2.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 7.05% | Zone: 0.54%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1001"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1001')">C1001</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corporation_ac-10_daikin')">g1010corporation_ac-10_daikin (Space: 7.80% | Zone: 0.11%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1002"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1002')">C1002</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 5.69%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1003"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1003')">C1003</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 5.91%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1004"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1004')">C1004</a></td><td>Not Served</td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1005"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1005')">C1005</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 78.75% | Zone: 3.11%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1006"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1006')">C1006</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 2.65%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C101"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C101')">C101</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 49.62% | Zone: 2.97%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C102"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C102')">C102</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 90.17% | Zone: 1.26%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C103"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C103')">C103</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 4.93%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C104"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C104')">C104</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 100.00% | Zone: 1.81%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C105"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C105')">C105</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 96.69% | Zone: 20.77%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C110"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C110')">C110</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 1.15% | Zone: 0.14%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C111"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C111')">C111</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.47% | Zone: 0.30%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 55.78% | Zone: 4.35%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C112"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C112')">C112</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 96.63% | Zone: 15.56%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C113"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C113')">C113</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 97.00% | Zone: 17.56%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp6')">g1010corp_hp6 (Space: 0.83% | Zone: 0.10%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C114"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C114')">C114</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 90.77% | Zone: 6.98%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C115"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C115')">C115</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 95.11% | Zone: 48.88%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 0.25% | Zone: 2.34%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1W3"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W3')">C1W3</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 3.16% | Zone: 0.15%)</a>, <a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp5')">g1010corp_hp5 (Space: 72.20% | Zone: 65.26%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1W6"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W6')">C1W6</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 3.48% | Zone: 0.22%)</a></td></tr>
+<tr><td data-full-id="US-PAO-1010-1-C1W7"><a href="javascript:void(0)" onclick="highlightFeature('fs-poly', 'US-PAO-1010-1-C1W7')">C1W7</a></td><td><a href="javascript:void(0)" onclick="highlightFeature('bms-poly', 'g1010corp_hp3')">g1010corp_hp3 (Space: 2.03% | Zone: 0.22%)</a></td></tr>
             </tbody>
         </table>
     </div>
@@ -438,6 +470,8 @@
                 }
             } else if (event.data && event.data.type === 'FORCE_SAVE') {
                 saveAlignment(true);
+            } else if (event.data && event.data.type === 'HIGHLIGHT_SPACE' && event.data.featureId) {
+                highlightFeature('fs-poly', event.data.featureId);
             }
         });
 
@@ -469,7 +503,7 @@
         const fsDetails = {"US-PAO-1010-1-1A0": {"space_class": "Lobby", "area": 149}, "US-PAO-1010-1-1AS": {"space_class": "Stairway", "area": 109}, "US-PAO-1010-1-1B0": {"space_class": "Storage", "area": 1085}, "US-PAO-1010-1-1C0": {"space_class": "Storage", "area": 2150}, "US-PAO-1010-1-1K0": {"space_class": "Storage", "area": 3203}, "US-PAO-1010-1-1K2A": {"space_class": "Desk", "area": 29}, "US-PAO-1010-1-1L0": {"space_class": "Storage", "area": 151}, "US-PAO-1010-1-1M0": {"space_class": "Storage", "area": 676}, "US-PAO-1010-1-1N0": {"space_class": "Maintenance", "area": 113}, "US-PAO-1010-1-1N2": {"space_class": "Restroom Building - Male", "area": 70}, "US-PAO-1010-1-1N4": {"space_class": "Restroom Building - Female", "area": 118}, "US-PAO-1010-1-1R0": {"space_class": "Maintenance", "area": 23}, "US-PAO-1010-1-1R2": {"space_class": "Maintenance", "area": 123}, "US-PAO-1010-1-1R2A": {"space_class": "Maintenance", "area": 38}, "US-PAO-1010-1-1R4": {"space_class": "Lounge", "area": 216}, "US-PAO-1010-1-1R6": {"space_class": "IDF", "area": 267}, "US-PAO-1010-1-1T0": {"space_class": "Restroom Building - Female", "area": 185}, "US-PAO-1010-1-1T1": {"space_class": "Restroom Building - Male", "area": 180}, "US-PAO-1010-1-1T4": {"space_class": "Storage", "area": 321}, "US-PAO-1010-1-1T6": {"space_class": "Storage", "area": 241}, "US-PAO-1010-1-1T7": {"space_class": "Lactation Room", "area": 54}, "US-PAO-1010-1-1TS": {"space_class": "Stairway", "area": 131}, "US-PAO-1010-1-1V0": {"space_class": "Lobby", "area": 316}, "US-PAO-1010-1-1V1": {"space_class": "Daily Bike Parking", "area": 25}, "US-PAO-1010-1-1W3A": {"space_class": "Office - Medium", "area": 27}, "US-PAO-1010-1-1W4": {"space_class": "Meeting Room - Huddle", "area": 104}, "US-PAO-1010-1-1W5": {"space_class": "Storage", "area": 146}, "US-PAO-1010-1-1W6A": {"space_class": "Office - Medium", "area": 27}, "US-PAO-1010-1-1W7A": {"space_class": "Office - Large", "area": 27}, "US-PAO-1010-1-1WC": {"space_class": "Copy and Print", "area": 87}, "US-PAO-1010-1-1Y2": {"space_class": "Storage", "area": 903}, "US-PAO-1010-1-C100": {"space_class": "Primary Circulation", "area": 278}, "US-PAO-1010-1-C1001": {"space_class": "Protected Egress Circulation", "area": 53}, "US-PAO-1010-1-C1002": {"space_class": "Primary Circulation", "area": 123}, "US-PAO-1010-1-C1003": {"space_class": "Primary Circulation", "area": 127}, "US-PAO-1010-1-C1004": {"space_class": "Team Circulation", "area": 219}, "US-PAO-1010-1-C1005": {"space_class": "Primary Circulation", "area": 55}, "US-PAO-1010-1-C1006": {"space_class": "Protected Egress Circulation", "area": 57}, "US-PAO-1010-1-C101": {"space_class": "Primary Circulation", "area": 129}, "US-PAO-1010-1-C102": {"space_class": "Team Circulation", "area": 30}, "US-PAO-1010-1-C103": {"space_class": "Team Circulation", "area": 106}, "US-PAO-1010-1-C104": {"space_class": "Team Circulation", "area": 39}, "US-PAO-1010-1-C105": {"space_class": "Team Circulation", "area": 462}, "US-PAO-1010-1-C110": {"space_class": "Primary Circulation", "area": 164}, "US-PAO-1010-1-C111": {"space_class": "Primary Circulation", "area": 168}, "US-PAO-1010-1-C112": {"space_class": "Team Circulation", "area": 224}, "US-PAO-1010-1-C113": {"space_class": "Primary Circulation", "area": 252}, "US-PAO-1010-1-C114": {"space_class": "Team Circulation", "area": 107}, "US-PAO-1010-1-C115": {"space_class": "Team Circulation", "area": 715}, "US-PAO-1010-1-C1W3": {"space_class": "Team Circulation", "area": 68}, "US-PAO-1010-1-C1W6": {"space_class": "Team Circulation", "area": 89}, "US-PAO-1010-1-C1W7": {"space_class": "Team Circulation", "area": 152}};
         
         const initialBmsConfigs = JSON.parse(JSON.stringify(bmsConfigs)); 
-        let currentMapping = {"US-PAO-1010-1-1A0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "3.72%", "zone_pct": "0.15%"}], "US-PAO-1010-1-1AS": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-1010-1-1B0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "100.00%", "zone_pct": "29.68%"}], "US-PAO-1010-1-1C0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "98.71%", "zone_pct": "58.08%"}], "US-PAO-1010-1-1K0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "97.85%", "zone_pct": "76.67%"}], "US-PAO-1010-1-1K2A": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "85.58%", "zone_pct": "0.61%"}], "US-PAO-1010-1-1L0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "91.00%", "zone_pct": "3.36%"}], "US-PAO-1010-1-1M0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "95.94%", "zone_pct": "15.87%"}], "US-PAO-1010-1-1N0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "98.64%", "zone_pct": "2.73%"}], "US-PAO-1010-1-1N2": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "4.99%", "zone_pct": "0.09%"}], "US-PAO-1010-1-1N4": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "4.81%", "zone_pct": "0.14%"}], "US-PAO-1010-1-1R0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "0.00%", "zone_pct": "0.00%"}], "US-PAO-1010-1-1R2": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "95.16%", "zone_pct": "3.19%"}], "US-PAO-1010-1-1R2A": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "86.08%", "zone_pct": "0.89%"}], "US-PAO-1010-1-1R4": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "100.00%", "zone_pct": "5.92%"}], "US-PAO-1010-1-1R6": [{"id": "g1010corp_ac11_ac12_idf", "data_name": "AC-1.1 &amp; AC-1.2 IDF", "space_pct": "78.15%", "zone_pct": "97.12%"}, {"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "6.86%", "zone_pct": "0.50%"}], "US-PAO-1010-1-1T0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "0.28%", "zone_pct": "0.01%"}], "US-PAO-1010-1-1T1": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "3.12%", "zone_pct": "0.26%"}], "US-PAO-1010-1-1T4": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "14.91%"}], "US-PAO-1010-1-1T6": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "98.01%", "zone_pct": "10.99%"}], "US-PAO-1010-1-1T7": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "2.49%"}], "US-PAO-1010-1-1TS": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "6.07%"}], "US-PAO-1010-1-1V0": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.40%", "zone_pct": "0.55%"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "87.05%", "zone_pct": "12.79%"}], "US-PAO-1010-1-1V1": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "1.16%"}], "US-PAO-1010-1-1W3A": [{"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "88.29%", "zone_pct": "32.10%"}], "US-PAO-1010-1-1W4": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.52%", "zone_pct": "0.11%"}], "US-PAO-1010-1-1W5": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.06%", "zone_pct": "0.11%"}], "US-PAO-1010-1-1W6A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-1010-1-1W7A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-1010-1-1WC": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "95.37%", "zone_pct": "5.94%"}], "US-PAO-1010-1-1Y2": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "0.06%", "zone_pct": "0.04%"}], "US-PAO-1010-1-C100": [{"id": "g1010corp_ac11_ac12_idf", "data_name": "AC-1.1 &amp; AC-1.2 IDF", "space_pct": "2.23%", "zone_pct": "2.88%"}, {"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "7.05%", "zone_pct": "0.54%"}], "US-PAO-1010-1-C1001": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "7.80%", "zone_pct": "0.11%"}], "US-PAO-1010-1-C1002": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "5.69%"}], "US-PAO-1010-1-C1003": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "5.91%"}], "US-PAO-1010-1-C1004": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A"}], "US-PAO-1010-1-C1005": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "78.75%", "zone_pct": "3.11%"}], "US-PAO-1010-1-C1006": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "2.65%"}], "US-PAO-1010-1-C101": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "49.62%", "zone_pct": "2.97%"}], "US-PAO-1010-1-C102": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "90.17%", "zone_pct": "1.26%"}], "US-PAO-1010-1-C103": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "4.93%"}], "US-PAO-1010-1-C104": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "1.81%"}], "US-PAO-1010-1-C105": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "96.69%", "zone_pct": "20.77%"}], "US-PAO-1010-1-C110": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.15%", "zone_pct": "0.14%"}], "US-PAO-1010-1-C111": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.47%", "zone_pct": "0.30%"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "55.78%", "zone_pct": "4.35%"}], "US-PAO-1010-1-C112": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "96.63%", "zone_pct": "15.56%"}], "US-PAO-1010-1-C113": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "97.00%", "zone_pct": "17.56%"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "0.83%", "zone_pct": "0.10%"}], "US-PAO-1010-1-C114": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "90.77%", "zone_pct": "6.98%"}], "US-PAO-1010-1-C115": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "95.11%", "zone_pct": "48.88%"}, {"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "0.25%", "zone_pct": "2.34%"}], "US-PAO-1010-1-C1W3": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "3.16%", "zone_pct": "0.15%"}, {"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "72.20%", "zone_pct": "65.26%"}], "US-PAO-1010-1-C1W6": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "3.48%", "zone_pct": "0.22%"}], "US-PAO-1010-1-C1W7": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.03%", "zone_pct": "0.22%"}]};
+        let currentMapping = {"US-PAO-1010-1-1A0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "3.72%", "zone_pct": "0.15%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1AS": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1B0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "100.00%", "zone_pct": "29.68%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1C0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "98.71%", "zone_pct": "58.08%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1K0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "97.85%", "zone_pct": "76.67%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1K2A": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "85.58%", "zone_pct": "0.61%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1L0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "91.00%", "zone_pct": "3.36%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1M0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "95.94%", "zone_pct": "15.87%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1N0": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "98.64%", "zone_pct": "2.73%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1N2": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "4.99%", "zone_pct": "0.09%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1N4": [{"id": "g1010corp_hp9", "data_name": "HP-9", "space_pct": "4.81%", "zone_pct": "0.14%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1R0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "0.00%", "zone_pct": "0.00%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1R2": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "95.16%", "zone_pct": "3.19%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1R2A": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "86.08%", "zone_pct": "0.89%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1R4": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "100.00%", "zone_pct": "5.92%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1R6": [{"id": "g1010corp_ac11_ac12_idf", "data_name": "AC-1.1 &amp; AC-1.2 IDF", "space_pct": "78.15%", "zone_pct": "97.12%", "misconfigured_bms": "FALSE"}, {"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "6.86%", "zone_pct": "0.50%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1T0": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "0.28%", "zone_pct": "0.01%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1T1": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "3.12%", "zone_pct": "0.26%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1T4": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "14.91%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1T6": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "98.01%", "zone_pct": "10.99%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1T7": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "2.49%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1TS": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "6.07%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1V0": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.40%", "zone_pct": "0.55%", "misconfigured_bms": "FALSE"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "87.05%", "zone_pct": "12.79%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1V1": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "1.16%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1W3A": [{"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "88.29%", "zone_pct": "32.10%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1W4": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.52%", "zone_pct": "0.11%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1W5": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.06%", "zone_pct": "0.11%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1W6A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1W7A": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1WC": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "95.37%", "zone_pct": "5.94%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-1Y2": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "0.06%", "zone_pct": "0.04%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C100": [{"id": "g1010corp_ac11_ac12_idf", "data_name": "AC-1.1 &amp; AC-1.2 IDF", "space_pct": "2.23%", "zone_pct": "2.88%", "misconfigured_bms": "FALSE"}, {"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "7.05%", "zone_pct": "0.54%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1001": [{"id": "g1010corporation_ac-10_daikin", "data_name": "AC-10", "space_pct": "7.80%", "zone_pct": "0.11%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1002": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "5.69%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1003": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "5.91%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1004": [{"id": "Not Served", "data_name": "N/A", "space_pct": "N/A", "zone_pct": "N/A", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1005": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "78.75%", "zone_pct": "3.11%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1006": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "2.65%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C101": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "49.62%", "zone_pct": "2.97%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C102": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "90.17%", "zone_pct": "1.26%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C103": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "4.93%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C104": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "100.00%", "zone_pct": "1.81%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C105": [{"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "96.69%", "zone_pct": "20.77%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C110": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "1.15%", "zone_pct": "0.14%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C111": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.47%", "zone_pct": "0.30%", "misconfigured_bms": "FALSE"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "55.78%", "zone_pct": "4.35%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C112": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "96.63%", "zone_pct": "15.56%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C113": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "97.00%", "zone_pct": "17.56%", "misconfigured_bms": "FALSE"}, {"id": "g1010corp_hp6", "data_name": "HP-6", "space_pct": "0.83%", "zone_pct": "0.10%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C114": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "90.77%", "zone_pct": "6.98%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C115": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "95.11%", "zone_pct": "48.88%", "misconfigured_bms": "FALSE"}, {"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "0.25%", "zone_pct": "2.34%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1W3": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "3.16%", "zone_pct": "0.15%", "misconfigured_bms": "FALSE"}, {"id": "g1010corp_hp5", "data_name": "HP-5", "space_pct": "72.20%", "zone_pct": "65.26%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1W6": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "3.48%", "zone_pct": "0.22%", "misconfigured_bms": "FALSE"}], "US-PAO-1010-1-C1W7": [{"id": "g1010corp_hp3", "data_name": "HP-3", "space_pct": "2.03%", "zone_pct": "0.22%", "misconfigured_bms": "FALSE"}]};
         
         let activeMode = "";
 
@@ -489,6 +523,10 @@
             activeMode = bmsKeys[0];
             select.value = activeMode;
             applyAlignMode(activeMode);
+            filterTable();
+
+            // Notify parent viewer that the floor plan is ready for space highlight messages
+            window.parent.postMessage({ type: 'IFRAME_READY' }, '*');
         }
 
         function switchMode() {
@@ -773,6 +811,98 @@
             document.getElementById(id).addEventListener('input', updateTransform);
         });
 
+        // ---------------- TABLE FILTERING LOGIC ----------------
+        function filterTable() {
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+            const fsQuery = fsInput.value.trim().toLowerCase();
+            const bmsQuery = bmsInput.value.trim().toLowerCase();
+
+            document.getElementById('clear-fs').style.display = fsQuery ? 'block' : 'none';
+            document.getElementById('clear-bms').style.display = bmsQuery ? 'block' : 'none';
+            document.getElementById('btn-clear-filters').style.display = (fsQuery || bmsQuery) ? 'inline-block' : 'none';
+
+            const tbody = document.getElementById('table-body');
+            const existingEmpty = document.getElementById('no-results-row');
+            if (existingEmpty) existingEmpty.remove();
+
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            let visibleCount = 0;
+
+            rows.forEach(row => {
+                if (row.cells.length < 2) return;
+                const fsCell = row.cells[0];
+                const bmsCell = row.cells[1];
+
+                const fsText = fsCell.textContent.toLowerCase();
+                const fsFullId = (fsCell.getAttribute('data-full-id') || '').toLowerCase();
+                const bmsText = bmsCell.textContent.toLowerCase();
+
+                const matchesFs = !fsQuery || fsText.includes(fsQuery) || fsFullId.includes(fsQuery);
+                const matchesBms = !bmsQuery || bmsText.includes(bmsQuery);
+
+                if (matchesFs && matchesBms) {
+                    row.style.display = '';
+                    visibleCount++;
+                } else {
+                    row.style.display = 'none';
+                }
+            });
+
+            const countEl = document.getElementById('table-row-count');
+            if (fsQuery || bmsQuery) {
+                countEl.textContent = `Showing ${visibleCount} of ${rows.length} rows`;
+            } else {
+                countEl.textContent = `Showing all ${rows.length} rows`;
+            }
+
+            if (visibleCount === 0 && rows.length > 0) {
+                const emptyRow = document.createElement('tr');
+                emptyRow.id = 'no-results-row';
+                emptyRow.className = 'no-results-row';
+                emptyRow.innerHTML = '<td colspan="2">No rows match the current filter.</td>';
+                tbody.appendChild(emptyRow);
+            }
+        }
+
+        function clearSingleFilter(col) {
+            if (col === 'fs') {
+                document.getElementById('filter-fs').value = '';
+                document.getElementById('filter-fs').focus();
+            } else if (col === 'bms') {
+                document.getElementById('filter-bms').value = '';
+                document.getElementById('filter-bms').focus();
+            }
+            filterTable();
+        }
+
+        function clearTableFilters() {
+            document.getElementById('filter-fs').value = '';
+            document.getElementById('filter-bms').value = '';
+            filterTable();
+        }
+
+        document.getElementById('filter-fs').addEventListener('input', filterTable);
+        document.getElementById('filter-bms').addEventListener('input', filterTable);
+
+        function findInTableView(column, query) {
+            switchView('table');
+            const fsInput = document.getElementById('filter-fs');
+            const bmsInput = document.getElementById('filter-bms');
+
+            if (column === 'fs') {
+                fsInput.value = query;
+                bmsInput.value = '';
+            } else if (column === 'bms') {
+                fsInput.value = '';
+                bmsInput.value = query;
+            }
+
+            filterTable();
+            document.getElementById('table-container').scrollTop = 0;
+        }
+        // -------------------------------------------------------
+
         function closePopup() {
             document.getElementById('popup').style.display = 'none';
             document.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'));
@@ -849,9 +979,38 @@
                     content += `<tr><td>${key}</td><td>${val}</td></tr>`;
                 }
             }
-            content += '</table><button onclick="closePopup()" style="width: 100%; padding: 6px; cursor: pointer;">Close</button>';
+            content += '</table>';
+
+            let findCol = null;
+            let findQuery = '';
+            if (info.Layer === 'BMS HVAC' && info['Zone ID']) {
+                findCol = 'bms';
+                findQuery = info['Zone ID'];
+            } else if (info.Layer === 'Floor Scope' && info['Room ID']) {
+                findCol = 'fs';
+                const rawId = info['Room ID'];
+                const prefixWithDash = buildingPrefix + '-';
+                findQuery = rawId.startsWith(prefixWithDash) ? rawId.slice(prefixWithDash.length) : rawId;
+            }
+
+            content += '<div class="popup-actions">';
+            if (findCol && findQuery) {
+                const safeQuery = findQuery.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+                content += `<button type="button" class="popup-btn-find" data-find-col="${findCol}" data-find-query="${safeQuery}">Find in Table View</button>`;
+            }
+            content += '<button type="button" class="popup-btn-close" onclick="closePopup()">Close</button>';
+            content += '</div>';
             return content;
         }
+
+        popup.addEventListener('click', function(event) {
+            const findBtn = event.target.closest('.popup-btn-find');
+            if (findBtn) {
+                const col = findBtn.getAttribute('data-find-col');
+                const query = findBtn.getAttribute('data-find-query');
+                findInTableView(col, query);
+            }
+        });
 
         function positionPopup(targetElement, event = null) {
             const popupRect = popup.getBoundingClientRect();
